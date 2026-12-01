@@ -134,6 +134,7 @@ static char webNavigationContext;
 @property BOOL sawLoading;
 @property CALayer *caption, *bar;
 @property NSInteger preset;
+- (NSString *)pending;
 @end
 @implementation Tile
 - (void)follow:(NSString *)address {
@@ -145,13 +146,17 @@ static char webNavigationContext;
     self.asked = self.followed;
     [self.page navigate:address];
 }
+- (NSString *)pending {
+    NSString *now = self.page.address;
+    BOOL moved = now.length && ![now isEqual:self.origin];
+    if (self.target && (moved || (!self.page.loading && CACurrentMediaTime() - self.asked > 3))) self.target = nil;
+    return self.target;
+}
 - (BOOL)led {
     NSString *now = self.page.address;
     BOOL changed = now.length && ![now isEqual:self.address];
     if (changed) self.address = now;
     BOOL loading = self.page.loading;
-    BOOL moved = now.length && ![now isEqual:self.origin];
-    if (self.target && (moved || (!loading && CACurrentMediaTime() - self.asked > 3))) self.target = nil;
     if (!self.sawLoading && !loading && CACurrentMediaTime() - self.followed > 3) self.followed = 0;
     if (!self.followed) return changed;
     if (loading) self.sawLoading = YES;
@@ -501,7 +506,7 @@ static CGColorRef captionColor(BOOL selected) {
 }
 - (void)showAddress:(Tile *)tile {
     if (!tile.bar || tile.bar.hidden) return;
-    NSString *address = shortAddress(tile.page.address.length ? tile.page.address : tile.target);
+    NSString *address = shortAddress(tile.page.address.length ? tile.page.address : tile.pending);
     BOOL empty = !address.length;
     CATextLayer *text = (CATextLayer *)tile.bar.sublayers.firstObject;
     NSString *string = empty ? @"Search or enter URL" : address;
@@ -614,7 +619,7 @@ static NSArray<Tile *> *targetTiles(void) {
     return separatePages() && tiles.count > 1 ? @[(Tile *)page().superview] : tiles;
 }
 static BOOL empty(NSString *address) { return !address.length || [address isEqual:@"about:blank"]; }
-static BOOL blank(Tile *tile) { return empty(tile.target) && empty(tile.page.address); }
+static BOOL blank(Tile *tile) { return empty(tile.pending) && empty(tile.page.address); }
 static void navigate(NSString *address) {
     NSArray<Tile *> *tiles = targetTiles(), *all = surfaceOf(page()).subviews;
     BOOL fresh = YES;
