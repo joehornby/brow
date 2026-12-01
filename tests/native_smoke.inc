@@ -120,12 +120,14 @@ static void viewportsTest(BOOL useChromium) {
           "address bars shorten addresses");
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"isolateViewports"];
     if (useChromium) check(brow_new(true,true),"Chromium viewports test");
-    [page() navigate:@"data:text/html,<body%20style='background:teal'><script>c='';onclick=e=>c='%20'+e.clientX+','+e.clientY;setInterval(()=>document.title=innerWidth+'x'+innerHeight+c,50)</script>"];
+    [page() navigate:@"data:text/html,<title>start</title><body%20id=start>"];
     NSButton *open=prefsButton(app.pill.contentView,@selector(showViewports:),NSNotFound);
     check(open.image!=nil && NSMaxX(open.frame)<NSWidth(app.pill.frame),"viewports button");
     __block NSArray<NSNumber *> *chosen=@[@0,@1,@4];
-    __block int stage=0;
+    __block int stage=0, trip=-1;
     void (^toggle)(NSArray<NSNumber *> *)=^(NSArray<NSNumber *> *tags) {
+        [app.toolPopover close];
+        app.toolPopover=nil;
         [open performClick:nil];
         check(app.toolPopover.shown,"viewports popover");
         for (NSNumber *tag in tags)
@@ -170,13 +172,25 @@ static void viewportsTest(BOOL useChromium) {
             check(left && right && top && bottom,"each tile edge meets the grid edge or a gap");
         }
     };
-    NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:20];
+    BOOL (^allShow)(NSString *)=^BOOL(NSString *mark) {
+        BOOL all=YES;
+        for (Tile *tile in surface.subviews) all&=[tile.page.address containsString:mark] && !tile.page.loading;
+        return all;
+    };
+    NSDate *deadline=[NSDate dateWithTimeIntervalSinceNow:30];
     [NSTimer scheduledTimerWithTimeInterval:.1 repeats:YES block:^(NSTimer *timer) {
-        check(deadline.timeIntervalSinceNow>0,stage==0 ? "page loads" : stage<=2 ? "each engine lays out at its viewport size"
+        check(deadline.timeIntervalSinceNow>0,stage==0 ? "page loads" : trip<3 ? "Back and Forward move all viewports to the same page"
+              : stage<=2 ? "each engine lays out at its viewport size"
               : stage>=4 ? "all viewports follow a navigation in one viewport" : "a click reaches the scaled page at the correct point");
         NSArray<Tile *> *tiles=surface.subviews;
         if (stage==0) {
-            if (!page().pageTitle.length) return;
+            if (trip<0) {
+                if (![page().pageTitle isEqual:@"start"] || page().loading) return;
+                [page() navigate:@"data:text/html,<body%20style='background:teal'><script>c='';onclick=e=>c='%20'+e.clientX+','+e.clientY;setInterval(()=>document.title=innerWidth+'x'+innerHeight+c,50)</script>"];
+                trip=0;
+                return;
+            }
+            if (![page().pageTitle containsString:@"x"]) return;
             toggle(chosen);
             check(surface.subviews.count==3 && currentPages().count==3,"one tile for each selected viewport");
             aligned();
@@ -188,6 +202,25 @@ static void viewportsTest(BOOL useChromium) {
             }
             stage=1;
             return;
+        }
+        if (trip==0) {
+            if (!allShow(@"teal")) return;
+            check(app.pillBack.enabled && !app.pillForward.enabled,"a new grid takes the history of its first viewport");
+            [app back:nil];
+            trip=1;
+            return;
+        }
+        if (trip==1) {
+            if (!allShow(@"id=start")) return;
+            check(!app.pillBack.enabled && app.pillForward.enabled,"Back moves a viewport that has no history of its own");
+            [app forward:nil];
+            trip=2;
+            return;
+        }
+        if (trip==2) {
+            if (!allShow(@"teal")) return;
+            check(app.pillBack.enabled && !app.pillForward.enabled,"Forward returns all viewports to the same page");
+            trip=3;
         }
         BOOL ready=YES;
         if (stage==4) {
@@ -372,8 +405,24 @@ static void viewportsTest(BOOL useChromium) {
             NSDate *followed=[NSDate dateWithTimeIntervalSinceNow:20];
             [NSTimer scheduledTimerWithTimeInterval:.1 repeats:YES block:^(NSTimer *all) {
                 check(followed.timeIntervalSinceNow>0,"the same page in all viewports loads the selected page everywhere");
-                if (![second.page.address containsString:@"id=own"] || ![third.page.address containsString:@"id=own"]) return;
+                if (!allShow(@"id=own")) return;
                 [all invalidate];
+                check(app.pillBack.enabled && !app.pillForward.enabled,"the shared page is a new entry in the history of the grid");
+                [app back:nil];
+                NSDate *stepped=[NSDate dateWithTimeIntervalSinceNow:20];
+                __block BOOL returned=NO;
+                [NSTimer scheduledTimerWithTimeInterval:.1 repeats:YES block:^(NSTimer *step) {
+                check(stepped.timeIntervalSinceNow>0,"Back and Forward keep viewports with different histories on the same page");
+                if (!returned) {
+                    if (!allShow(@"id=second")) return;
+                    check(app.pillBack.enabled && app.pillForward.enabled,"Back goes to the last page that all viewports showed");
+                    [app forward:nil];
+                    returned=YES;
+                    return;
+                }
+                if (!allShow(@"id=own")) return;
+                [step invalidate];
+                check(app.pillBack.enabled && !app.pillForward.enabled,"Forward goes to the shared page again");
                 toggle(@[@0]);
                 check(surface.subviews.count==2 && surface.subviews[0]==second && surface.subviews[1]==third && page()==second.page,
                       "a cleared viewport leaves the other viewports and their pages in place");
@@ -384,6 +433,7 @@ static void viewportsTest(BOOL useChromium) {
                       CGColorGetAlpha(app.window.contentView.layer.backgroundColor)==1 && app.window.contentView.layer.cornerRadius==24,
                       "no viewports restores the full page");
                 shortcut(@"q");
+                }];
             }];
         }];
     }];

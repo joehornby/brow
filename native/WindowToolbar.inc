@@ -119,6 +119,11 @@
         forward |= p.canGoForward;
         reload |= p.address.length && ![p.address isEqual:@"about:blank"];
     }
+    Surface *surface = surfaceOf(current);
+    if (linked(surface)) {
+        back = surface.step > 0;
+        forward = surface.step + 1 < surface.trail.count;
+    }
     self.pillBack.enabled = back;
     self.pillForward.enabled = forward;
     self.pillReload.enabled = reload;

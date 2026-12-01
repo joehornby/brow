@@ -361,8 +361,11 @@ static NSArray *siteGradient(NSImage *image) {
             if (tile.address.length || tile.page.address.length)
                 addresses[@(tile.preset)] = tile.address.length ? tile.address : tile.page.address;
         NSInteger selected = ((Tile *)page().superview).preset;
+        Surface *old = surfaceOf(page());
         if (brow_new(useChromium, true)) {
             Surface *surface = surfaceOf(page());
+            surface.trail = old.trail;
+            surface.step = old.step;
             for (Tile *tile in surface.subviews) {
                 NSString *address = separatePages() ? addresses[@(tile.preset)] : url;
                 if (address.length) [tile follow:address];
