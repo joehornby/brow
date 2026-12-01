@@ -266,6 +266,7 @@ static void viewportsTest(BOOL useChromium) {
         check(page()==first.page && surface.selected==first &&
               CGColorEqualToColor(first.caption.backgroundColor,captionColor(YES)) &&
               CGColorEqualToColor(second.caption.backgroundColor,captionColor(NO)),"a click in a viewport selects it");
+        check(targetTiles().count==1 && targetTiles().firstObject==first,"Back, Forward and Reload act on the selected viewport only");
         check(surface.bars && !first.bar.hidden && !second.bar.hidden && !third.bar.hidden &&
               CGRectGetMaxY(first.bar.frame)<CGRectGetMinY(first.caption.frame),"an address bar shows under each viewport");
         check(drawsText(first.bar) && drawsText(second.bar) && drawsText(third.bar),"each address bar shows its address");
@@ -316,13 +317,16 @@ static void viewportsTest(BOOL useChromium) {
         check([first.address containsString:@"id=own"] && [second.address containsString:@"id=second"] &&
               [third.address containsString:@"id=second"],
               "the address field loads only the selected viewport");
+        [third.page navigate:@"data:text/html,<body%20id=link>"];
         NSDate *loaded=[NSDate dateWithTimeIntervalSinceNow:20];
         [NSTimer scheduledTimerWithTimeInterval:.1 repeats:YES block:^(NSTimer *wait) {
             check(loaded.timeIntervalSinceNow>0,"the selected viewport loads its own page");
-            if (![first.page.address containsString:@"id=own"]) return;
+            if (![first.page.address containsString:@"id=own"] || ![third.page.address containsString:@"id=link"]) return;
             [wait invalidate];
-            check([second.page.address containsString:@"id=second"] && [third.page.address containsString:@"id=second"],
-                  "the other viewports keep their pages");
+            [app syncPillNavigation:nil];
+            check([second.page.address containsString:@"id=second"] && [second.address containsString:@"id=second"] &&
+                  [first.address containsString:@"id=own"] && [third.address containsString:@"id=link"],
+                  "a navigation in one viewport leaves the other viewports on their pages");
             [app togglePill:nil];
             check(!surface.bars && first.bar.hidden && second.bar.hidden && third.bar.hidden && !first.caption.hidden,
                   "hiding the toolbar hides the address bars");
@@ -356,10 +360,15 @@ static void viewportsTest(BOOL useChromium) {
                   "after the first load the address field loads only the selected viewport");
             brow_close_tab();
             check(surfaceOf(page())==surface && page()==lead.page,"closing the new tab returns to the selected viewport");
+            [app newTab:nil];
+            [app dismiss];
             [open performClick:nil];
             [syncBox() performClick:nil];
             [app.toolPopover close];
-            check(!surface.selected && page()==second.page,"the same page in all viewports clears the selection");
+            check(surfaceOf(page())!=surface && !surfaceOf(page()).bars && surface.apart,"the switch changes the tab that shows");
+            brow_close_tab();
+            check(surfaceOf(page())==surface && !surface.selected && !surface.apart && page()==second.page,
+                  "the same page in all viewports clears the selection in a tab that was not showing");
             NSDate *followed=[NSDate dateWithTimeIntervalSinceNow:20];
             [NSTimer scheduledTimerWithTimeInterval:.1 repeats:YES block:^(NSTimer *all) {
                 check(followed.timeIntervalSinceNow>0,"the same page in all viewports loads the selected page everywhere");

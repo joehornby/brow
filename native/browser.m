@@ -221,7 +221,7 @@ static void spring(CALayer *layer, NSString *path, id from, id to, NSString *key
 @property NSArray<NSValue *> *viewports;
 @property NSArray<NSString *> *titles;
 @property(weak) Tile *selected;
-@property BOOL bars;
+@property BOOL bars, apart;
 @property Tile *held;
 @property BOOL lifted;
 @property NSPoint grip;
@@ -265,7 +265,9 @@ static CGColorRef captionColor(BOOL selected) {
     return [super hitTest:point];
 }
 - (NSRect)barRect:(Tile *)tile {
-    return self.bars && tile.bar && !tile.bar.hidden ? NSInsetRect(tile.bar.frame, 0, -2) : NSZeroRect;
+    if (!self.bars || !tile.bar || tile.bar.hidden) return NSZeroRect;
+    CALayer *live = [tile.bar animationForKey:@"settle"] ? tile.bar.presentationLayer : nil;
+    return NSInsetRect((live ?: tile.bar).frame, 0, -2);
 }
 - (void)resizeSubviewsWithOldSize:(NSSize)size {
     [self arrange];
@@ -647,12 +649,22 @@ static void stopEditingAddress(void) {
     [page() focus];
 }
 static void command(SEL action) {
-    for (Tile *tile in targetTiles()) {
+    NSArray<Tile *> *tiles = targetTiles();
+    NSMutableArray<Tile *> *able = [NSMutableArray array];
+    for (Tile *tile in tiles) {
         NSView<BrowPage> *p = tile.page;
-        BOOL able = action == @selector(goBack) ? p.canGoBack : action == @selector(goForward) ? p.canGoForward : p.address.length > 0;
-        if (!able) continue;
+        if (action == @selector(goBack) ? p.canGoBack : action == @selector(goForward) ? p.canGoForward : p.address.length > 0)
+            [able addObject:tile];
+    }
+    BOOL history = action == @selector(goBack) || action == @selector(goForward);
+    if (history && able.count && able.count < tiles.count) {
+        able.firstObject.followed = 0;
+        [@[able.firstObject.page] makeObjectsPerformSelector:action];
+        return;
+    }
+    for (Tile *tile in able) {
         [tile follow:nil];
-        [@[p] makeObjectsPerformSelector:action];
+        [@[tile.page] makeObjectsPerformSelector:action];
     }
 }
 static NSComparisonResult presetOrder(__kindof NSView *a, __kindof NSView *b, void *context) {

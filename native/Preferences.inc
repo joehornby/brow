@@ -369,6 +369,7 @@ static NSArray *siteGradient(NSImage *image) {
                 if (separatePages() && tile.preset == selected && surface.subviews.count > 1) {
                     self.pages[@(brow_current())] = tile.page;
                     [surface select:tile];
+                    [tile.page focus];
                 }
             }
             [self syncPillNavigation:nil];

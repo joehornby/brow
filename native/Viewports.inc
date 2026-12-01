@@ -54,10 +54,6 @@ static NSString *viewportHint(void) {
 }
 - (void)toggleViewportSync:(NSButton *)sender {
     [NSUserDefaults.standardUserDefaults setBool:!sender.state forKey:@"isolateViewports"];
-    NSString *address = page().address;
-    if (sender.state && address.length)
-        for (Tile *tile in surfaceOf(page()).subviews)
-            if (![tile.page.address isEqual:address]) [tile follow:address];
     for (NSTextField *hint in sender.superview.subviews)
         if ([hint.identifier isEqual:@"viewportHint"]) hint.stringValue = viewportHint();
     [self syncViewports];
@@ -101,6 +97,15 @@ static NSString *viewportHint(void) {
     }
     [surface sortSubviewsUsingFunction:presetOrder context:(__bridge void *)wanted];
     BOOL separate = separatePages() && surface.subviews.count > 1;
+    if (surface.apart && !separate) {
+        Tile *lead = activeKept && !blank((Tile *)active.superview) ? (Tile *)active.superview : nil;
+        for (Tile *tile in surface.subviews)
+            if (!lead && !blank(tile)) lead = tile;
+        NSString *shared = lead.page.address.length ? lead.page.address : lead.address;
+        for (Tile *tile in surface.subviews)
+            if (shared.length && tile != lead && ![tile.page.address isEqual:shared]) [tile follow:shared];
+    }
+    surface.apart = separate;
     surface.bars = separate && ![NSUserDefaults.standardUserDefaults boolForKey:@"toolbarHidden"];
     Tile *selected = separate && activeKept ? (Tile *)active.superview : surface.subviews.firstObject;
     self.pages[@(brow_current())] = selected.page;
