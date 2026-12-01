@@ -609,10 +609,8 @@ static NSArray<Tile *> *targetTiles(void) {
     NSArray<Tile *> *tiles = surfaceOf(page()).subviews;
     return separatePages() && tiles.count > 1 ? @[(Tile *)page().superview] : tiles;
 }
-static BOOL blank(Tile *tile) {
-    NSString *address = tile.page.address;
-    return !tile.address.length && (!address.length || [address isEqual:@"about:blank"]);
-}
+static BOOL empty(NSString *address) { return !address.length || [address isEqual:@"about:blank"]; }
+static BOOL blank(Tile *tile) { return empty(tile.address) && empty(tile.page.address); }
 static void navigate(NSString *address) {
     NSArray<Tile *> *tiles = targetTiles(), *all = surfaceOf(page()).subviews;
     BOOL fresh = YES;
@@ -649,22 +647,12 @@ static void stopEditingAddress(void) {
     [page() focus];
 }
 static void command(SEL action) {
-    NSArray<Tile *> *tiles = targetTiles();
-    NSMutableArray<Tile *> *able = [NSMutableArray array];
-    for (Tile *tile in tiles) {
+    for (Tile *tile in targetTiles()) {
         NSView<BrowPage> *p = tile.page;
-        if (action == @selector(goBack) ? p.canGoBack : action == @selector(goForward) ? p.canGoForward : p.address.length > 0)
-            [able addObject:tile];
-    }
-    BOOL history = action == @selector(goBack) || action == @selector(goForward);
-    if (history && able.count && able.count < tiles.count) {
-        able.firstObject.followed = 0;
-        [@[able.firstObject.page] makeObjectsPerformSelector:action];
-        return;
-    }
-    for (Tile *tile in able) {
+        BOOL able = action == @selector(goBack) ? p.canGoBack : action == @selector(goForward) ? p.canGoForward : p.address.length > 0;
+        if (!able) continue;
         [tile follow:nil];
-        [@[tile.page] makeObjectsPerformSelector:action];
+        [@[p] makeObjectsPerformSelector:action];
     }
 }
 static NSComparisonResult presetOrder(__kindof NSView *a, __kindof NSView *b, void *context) {

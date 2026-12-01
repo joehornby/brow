@@ -101,9 +101,11 @@ static NSString *viewportHint(void) {
         Tile *lead = activeKept && !blank((Tile *)active.superview) ? (Tile *)active.superview : nil;
         for (Tile *tile in surface.subviews)
             if (!lead && !blank(tile)) lead = tile;
-        NSString *shared = lead.page.address.length ? lead.page.address : lead.address;
+        BOOL pending = lead.followed && !empty(lead.address);
+        NSString *shared = pending || empty(lead.page.address) ? lead.address : lead.page.address;
         for (Tile *tile in surface.subviews)
-            if (shared.length && tile != lead && ![tile.page.address isEqual:shared]) [tile follow:shared];
+            if (lead && tile != lead && !([tile.page.address isEqual:shared] && [tile.address isEqual:shared]))
+                [tile follow:shared];
     }
     surface.apart = separate;
     surface.bars = separate && ![NSUserDefaults.standardUserDefaults boolForKey:@"toolbarHidden"];
