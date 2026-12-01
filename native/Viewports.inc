@@ -98,14 +98,15 @@ static NSString *viewportHint(void) {
     [surface sortSubviewsUsingFunction:presetOrder context:(__bridge void *)wanted];
     BOOL separate = separatePages() && surface.subviews.count > 1;
     if (surface.apart && !separate) {
+        for (Tile *tile in surface.subviews) [tile led];
         Tile *lead = activeKept && !blank((Tile *)active.superview) ? (Tile *)active.superview : nil;
         for (Tile *tile in surface.subviews)
             if (!lead && !blank(tile)) lead = tile;
-        BOOL pending = lead.followed && !empty(lead.address);
-        NSString *shared = pending || empty(lead.page.address) ? lead.address : lead.page.address;
-        for (Tile *tile in surface.subviews)
-            if (lead && tile != lead && !([tile.page.address isEqual:shared] && [tile.address isEqual:shared]))
-                [tile follow:shared];
+        NSString *shared = empty(lead.target) ? lead.page.address : lead.target;
+        for (Tile *tile in surface.subviews) {
+            BOOL there = [tile.page.address isEqual:shared] && (!tile.target || [tile.target isEqual:shared]);
+            if (lead && tile != lead && !there) [tile follow:shared];
+        }
     }
     surface.apart = separate;
     surface.bars = separate && ![NSUserDefaults.standardUserDefaults boolForKey:@"toolbarHidden"];
@@ -146,7 +147,7 @@ static NSString *viewportHint(void) {
     NSRect rect = [tile.superview convertRect:NSRectFromCGRect(tile.bar.frame) toView:self.window.contentView];
     self.barEditor.frame = NSInsetRect(rect, 0, -1);
     [self.window.contentView addSubview:self.barEditor positioned:NSWindowAbove relativeTo:nil];
-    self.barEditor.stringValue = tile.page.address.length ? tile.page.address : tile.address ?: @"";
+    self.barEditor.stringValue = tile.page.address.length ? tile.page.address : tile.target ?: @"";
     [self.window makeKeyAndOrderFront:nil];
     [self.barEditor selectText:nil];
     NSText *field = self.barEditor.currentEditor;
