@@ -153,6 +153,7 @@ static char webNavigationContext;
     return self.target;
 }
 - (BOOL)led {
+    [self pending];
     NSString *now = self.page.address;
     BOOL changed = now.length && ![now isEqual:self.address];
     if (changed) self.address = now;
