@@ -682,6 +682,7 @@ static void item(NSMenu *menu, NSString *title, SEL action, NSString *key, id ta
     NSMenuItem *i = [menu addItemWithTitle:title action:action keyEquivalent:key];
     i.target = target;
 }
+#include "Install.inc"
 
 #ifdef BROW_UI_TEST
 static void smoke(void);
@@ -803,6 +804,10 @@ static NSString *selectedIcon(void) {
     [self palette:nil];
     return NO;
 }
+- (void)applicationWillFinishLaunching:(NSNotification *)note {
+    offerInstall();
+    startUpdater();
+}
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     NSApp.applicationIconImage = iconImage(selectedIcon());
     self.pages = [NSMutableDictionary dictionary];
@@ -849,6 +854,7 @@ static NSString *selectedIcon(void) {
         root.submenu = menu;
     }
     item(application, @"Settings…", @selector(settings:), @",", self);
+    if (updater) item(application, @"Check for Updates…", @selector(checkForUpdates:), @"", updater);
     item(application, @"Quit Brow", @selector(terminate:), @"q", NSApp);
     item(tabs, @"Address and Tabs…", @selector(palette:), @"l", self);
     item(tabs, @"New Tab", @selector(newTab:), @"t", self);
@@ -910,7 +916,7 @@ static NSString *selectedIcon(void) {
     if (note.object == self.window) { [self.toolPopover close]; [self.pill close]; [self.preferences close]; }
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {
-    return YES;
+    return self.window != nil;
 }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     if (!prepareQuit()) return NSTerminateNow;

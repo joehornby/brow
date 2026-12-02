@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check that the tag agrees with Cargo.toml
+        run: |
+          version="$(sed -n '/^\[package\]/,/^\[/ s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "The tag $GITHUB_REF_NAME does not agree with the version $version in Cargo.toml." >&2
+            exit 1
+          fi
+
+      - name: Build the disk image
+        run: scripts/build-dmg
+
+      - name: Sign the update feed
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          if [[ -s assets/sparkle-public-key ]]; then
+            scripts/build-appcast
+          else
+            echo "::warning::assets/sparkle-public-key is absent, so this release has no update feed."
+          fi
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(target/Brow.dmg)
+          if [[ -f target/feed/appcast.xml ]]; then files+=(target/feed/appcast.xml); fi
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" --generate-notes
