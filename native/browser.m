@@ -645,7 +645,7 @@ static BOOL linked(Surface *surface) { return !separatePages() && surface.subvie
 static void visit(Surface *surface, NSString *address, BOOL replace) {
     NSMutableArray<NSString *> *trail = surface.trail;
     surface.touched = NO;
-    if (empty(address) || (trail.count && [trail[surface.step] isEqual:address])) return;
+    if (!address.length || (trail.count && [trail[surface.step] isEqual:address])) return;
     if (replace && trail.count) {
         trail[surface.step] = address;
         return;

@@ -100,7 +100,11 @@ static NSString *viewportHint(void) {
         tile.preset = index.integerValue;
         if (address.length) [tile follow:address];
     }
-    if (tiles.count == 1 && surface.subviews.count > 1) retrace(surface, kept.page);
+    if (tiles.count == 1 && surface.subviews.count > 1) {
+        retrace(surface, kept.page);
+        NSString *heading = empty(kept.pending) ? kept.page.address : kept.pending;
+        if (!empty(heading)) visit(surface, heading, NO);
+    }
     [surface sortSubviewsUsingFunction:presetOrder context:(__bridge void *)wanted];
     BOOL separate = separatePages() && surface.subviews.count > 1;
     for (Tile *tile in surface.subviews)
