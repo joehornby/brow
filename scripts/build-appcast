@@ -1,0 +1,21 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ ! -s assets/sparkle-public-key ]]; then
+  echo "assets/sparkle-public-key is necessary to publish an update feed." >&2
+  exit 1
+fi
+if [[ -z "${SPARKLE_PRIVATE_KEY:-}" ]]; then
+  echo "Set SPARKLE_PRIVATE_KEY to the private update key." >&2
+  exit 1
+fi
+version="$(sed -n '/^\[package\]/,/^\[/ s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+sparkle="$(scripts/fetch-sparkle)"
+feed=target/feed
+rm -rf "$feed"
+mkdir -p "$feed"
+cp target/Brow.dmg "$feed/Brow.dmg"
+echo "$SPARKLE_PRIVATE_KEY" | "$sparkle/bin/generate_appcast" --ed-key-file - \
+  --download-url-prefix "https://github.com/joehornby/brow/releases/download/v$version/" \
+  --link https://github.com/joehornby/brow -o "$feed/appcast.xml" "$feed"
+echo "$PWD/$feed/appcast.xml"

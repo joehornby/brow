@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=2.10.1
+checksum=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+directory="target/vendor/sparkle-$version"
+if [[ ! -d "$directory" ]]; then
+  mkdir -p target/vendor/sparkle.partial
+  curl -fsSL --retry 2 "https://github.com/sparkle-project/Sparkle/releases/download/$version/Sparkle-$version.tar.xz" -o target/vendor/sparkle.tar.xz
+  echo "$checksum  target/vendor/sparkle.tar.xz" | shasum -a 256 -c - >&2
+  tar xJf target/vendor/sparkle.tar.xz -C target/vendor/sparkle.partial
+  rm -rf target/vendor/sparkle-* target/vendor/sparkle.tar.xz
+  mv target/vendor/sparkle.partial "$directory"
+fi
+echo "$PWD/$directory"

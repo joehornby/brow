@@ -96,7 +96,7 @@ scripts/build-app
 open target/Brow.app
 ```
 
-The first build downloads the pinned Chromium distribution and verifies its digest. Later builds reuse the local copy. You can move the self-contained app bundle to Applications. For a WebKit-only development run, use `cargo run`.
+The first build downloads the pinned Chromium distribution and verifies its digest. Later builds reuse the local copy until the pin changes. You can move the self-contained app bundle to Applications. For a WebKit-only development run, use `cargo run`.
 
 Rust manages tabs and navigation. AppKit draws the window, palette, and toolbar. The [Gecko experiment](experiments/gecko) tracks work on Firefox engine integration.
 
@@ -121,7 +121,39 @@ scripts/release 0.2.0
 git push origin HEAD v0.2.0
 ```
 
-The script sets the version in `Cargo.toml` and `Cargo.lock`, commits the change, and adds the annotated tag `v0.2.0`. It does not build the app. Local builds have an ad hoc signature, so a tag does not have an app download attached.
+The script sets the version in `Cargo.toml` and `Cargo.lock`, commits the change, and adds the annotated tag `v0.2.0`. When you push the tag, the **Release** workflow builds `Brow.dmg` and attaches it to a GitHub release.
+
+### Installer and updates
+
+`scripts/build-dmg` makes `target/Brow.dmg`, a disk image that contains the app. A user can drag Brow from the disk image to any folder. If the user opens Brow from the disk image or from the Downloads folder, Brow offers to install itself. It copies itself to `~/Applications`, opens from there, and ejects the disk image. A copy that is already in `~/Applications` goes to the Trash.
+
+Brow updates itself with [Sparkle](https://sparkle-project.org). It reads the feed `appcast.xml` from the latest GitHub release, downloads a new version in the background, and installs it when the user quits. The updater is on only when the build has a public update key. To set up the keys one time, do these steps.
+
+```sh
+sparkle="$(scripts/fetch-sparkle)"
+"$sparkle/bin/generate_keys"
+"$sparkle/bin/generate_keys" -p > assets/sparkle-public-key
+"$sparkle/bin/generate_keys" -x sparkle-private-key
+gh secret set SPARKLE_PRIVATE_KEY < sparkle-private-key
+rm sparkle-private-key
+```
+
+The private key stays in your login Keychain and in the repository secret. Commit `assets/sparkle-public-key`. If you lose the private key, installed copies cannot accept an update.
+
+The app has an ad hoc signature until the project has a Developer ID. macOS blocks a downloaded app that has an ad hoc signature. To open it the first time, the user must go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
+### Browser engine versions
+
+WebKit is the macOS system framework, so macOS updates keep it current. Chromium is a CEF build that `scripts/fetch-cef` pins by version and SHA-256 digest. Each Monday, the **Update Chromium** workflow looks for a newer stable CEF build. If it finds one, it builds the app and opens a pull request. The pull request is a draft if the build fails. Do the native integration checks before you merge it.
+
+To do the same update by hand, run the update script, then build the app.
+
+```sh
+scripts/update-cef
+scripts/build-app
+```
+
+The workflow needs the repository setting **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests**.
 
 ### No code comments
 

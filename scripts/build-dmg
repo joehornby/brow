@@ -1,0 +1,11 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scripts/build-app >/dev/null
+staging=target/dmg
+rm -rf "$staging" target/Brow.dmg
+mkdir -p "$staging"
+ditto target/Brow.app "$staging/Brow.app"
+hdiutil create -quiet -volname Brow -srcfolder "$staging" -format ULFO target/Brow.dmg
+rm -rf "$staging"
+echo "$PWD/target/Brow.dmg"

@@ -1,0 +1,75 @@
+name: Update Chromium
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-chromium
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Find the newest stable CEF build
+        id: pin
+        run: |
+          scripts/update-cef
+          version="$(sed -n 's/^version="\(.*\)"$/\1/p' scripts/fetch-cef)"
+          chromium="${version##*chromium-}"
+          branch="update-chromium-$chromium"
+          if git diff --quiet scripts/fetch-cef; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+            echo "The branch $branch exists already."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "chromium=$chromium" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+      - name: Build the app with the new CEF build
+        id: build
+        if: steps.pin.outputs.changed == 'true'
+        continue-on-error: true
+        run: scripts/build-app
+
+      - name: Open a pull request
+        if: steps.pin.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.pin.outputs.version }}
+          CHROMIUM: ${{ steps.pin.outputs.chromium }}
+          BRANCH: ${{ steps.pin.outputs.branch }}
+          BUILD: ${{ steps.build.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git commit -m "chore: update Chromium to $CHROMIUM" scripts/fetch-cef
+          git push origin "$BRANCH"
+          if [[ "$BUILD" == success ]]; then
+            draft=()
+            result="The app builds with this CEF build."
+          else
+            draft=(--draft)
+            result="The app does not build with this CEF build. The native code must change before this can merge."
+          fi
+          gh pr create "${draft[@]}" --head "$BRANCH" \
+            --title "chore: update Chromium to $CHROMIUM" \
+            --body "This changes the pinned CEF build to \`$VERSION\`.
+
+          $result See the [workflow run]($RUN_URL).
+
+          Before you merge, do the native integration checks in the README. A build does not show that the engine operates correctly."

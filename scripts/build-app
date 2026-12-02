@@ -32,6 +32,19 @@ plist() {
   /usr/bin/plutil -insert CFBundleVersion -string "$version" "$1"
 }
 plist "$contents/Info.plist" "$identifier" Brow
+plutil -insert LSMinimumSystemVersion -string 14.0 "$contents/Info.plist"
+rm -rf "$frameworks/Sparkle.framework"
+if [[ "${BROW_UI_TEST:-0}" != 1 ]]; then
+  sparkle="$(scripts/fetch-sparkle)"
+  ditto "$sparkle/Sparkle.framework" "$frameworks/Sparkle.framework"
+  if [[ -s assets/sparkle-public-key ]]; then
+    plutil -insert SUFeedURL -string https://github.com/joehornby/brow/releases/latest/download/appcast.xml "$contents/Info.plist"
+    plutil -insert SUPublicEDKey -string "$(tr -d '[:space:]' < assets/sparkle-public-key)" "$contents/Info.plist"
+    plutil -insert SUEnableAutomaticChecks -bool true "$contents/Info.plist"
+    plutil -insert SUAutomaticallyUpdate -bool true "$contents/Info.plist"
+  fi
+fi
+rm -rf "$frameworks/Chromium Embedded Framework.framework"
 ditto "$cef/Release/Chromium Embedded Framework.framework" "$frameworks/Chromium Embedded Framework.framework"
 clang -O2 -dynamiclib -fobjc-arc -I"$cef" native/chromium.m -framework AppKit -F"$cef/Release" -framework 'Chromium Embedded Framework' -o "$frameworks/BrowChromium.dylib"
 clang++ -O2 -std=c++17 -I"$cef" native/helper.cpp "$cef/libcef_dll/wrapper/cef_scoped_sandbox_context_mac.mm" -framework Foundation -o target/brow-helper
