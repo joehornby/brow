@@ -26,6 +26,7 @@ static BOOL prepareQuit(void);
 static void dismissPillTip(void);
 static void moveViewport(NSUInteger from, NSUInteger to);
 static void chooseViewport(NSEvent *event);
+static void noteInput(NSEvent *event);
 @class Tile;
 static void editAddress(Tile *tile);
 static void stopEditingAddress(void);
@@ -46,6 +47,7 @@ static BOOL reducedMotion(void);
         if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeKeyDown) dismissPillTip();
         if (event.type == NSEventTypeLeftMouseDown && dragPageWindow(event)) return;
         if (event.type == NSEventTypeLeftMouseDown) chooseViewport(event);
+        noteInput(event);
         if (event.type == NSEventTypeKeyDown && !self.modalWindow) {
             NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
             NSString *key = event.charactersIgnoringModifiers.lowercaseString;
@@ -83,6 +85,16 @@ static char webNavigationContext;
 }
 - (void)navigate:(NSString *)address {
     [self loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:address]]];
+}
+- (NSArray<NSString *> *)history {
+    WKBackForwardList *list = self.backForwardList;
+    NSMutableArray<WKBackForwardListItem *> *items = [list.backList mutableCopy];
+    if (list.currentItem) [items addObject:list.currentItem];
+    [items addObjectsFromArray:list.forwardList];
+    return [items valueForKeyPath:@"URL.absoluteString"];
+}
+- (NSUInteger)historyIndex {
+    return self.backForwardList.backList.count;
 }
 - (void)refresh {
     [self reload];
@@ -138,13 +150,19 @@ static char webNavigationContext;
 @end
 @implementation Tile
 - (void)follow:(NSString *)address {
+    [self follow:address by:NULL];
+}
+- (void)follow:(NSString *)address by:(SEL)step {
     self.followed = CACurrentMediaTime();
     self.sawLoading = NO;
     if (!address) return;
     self.address = self.target = address;
     self.origin = self.page.address;
     self.asked = self.followed;
-    [self.page navigate:address];
+    NSArray<NSString *> *own = step ? self.page.history : nil;
+    NSUInteger to = step ? self.page.historyIndex + (step == @selector(goBack) ? -1 : 1) : 0;
+    if (to < own.count && [own[to] isEqual:address]) [@[self.page] makeObjectsPerformSelector:step];
+    else [self.page navigate:address];
 }
 - (NSString *)pending {
     NSString *now = self.page.address;
@@ -231,7 +249,9 @@ static void spring(CALayer *layer, NSString *path, id from, id to, NSString *key
 @property NSArray<NSValue *> *viewports;
 @property NSArray<NSString *> *titles;
 @property(weak) Tile *selected;
-@property BOOL bars, apart;
+@property BOOL bars, apart, touched;
+@property NSMutableArray<NSString *> *trail;
+@property NSUInteger step;
 @property Tile *held;
 @property BOOL lifted;
 @property NSPoint grip;
@@ -621,10 +641,41 @@ static NSArray<Tile *> *targetTiles(void) {
 }
 static BOOL empty(NSString *address) { return !address.length || [address isEqual:@"about:blank"]; }
 static BOOL blank(Tile *tile) { return empty(tile.pending) && empty(tile.page.address); }
+static BOOL linked(Surface *surface) { return !separatePages() && surface.subviews.count > 1; }
+static void visit(Surface *surface, NSString *address, BOOL replace) {
+    NSMutableArray<NSString *> *trail = surface.trail;
+    surface.touched = NO;
+    if (!address.length || (trail.count && [trail[surface.step] isEqual:address])) return;
+    if (replace && trail.count) {
+        trail[surface.step] = address;
+        return;
+    }
+    if (!trail) trail = surface.trail = [NSMutableArray array];
+    if (trail.count) [trail removeObjectsInRange:NSMakeRange(surface.step + 1, trail.count - surface.step - 1)];
+    [trail addObject:address];
+    surface.step = trail.count - 1;
+}
+static void retrace(Surface *surface, NSView<BrowPage> *from) {
+    NSArray<NSString *> *own = from.history;
+    NSUInteger at = from.historyIndex;
+    surface.trail = [NSMutableArray array];
+    surface.step = 0;
+    for (NSUInteger i = 0; i < own.count; i++) {
+        if (empty(own[i])) continue;
+        if (i <= at) surface.step = surface.trail.count;
+        [surface.trail addObject:own[i]];
+    }
+}
+static void noteInput(NSEvent *event) {
+    BOOL press = event.type == NSEventTypeKeyDown || event.type == NSEventTypeLeftMouseDown ||
+        event.type == NSEventTypeRightMouseDown || event.type == NSEventTypeOtherMouseDown;
+    if (press && app && event.window == app.window) surfaceOf(page()).touched = YES;
+}
 static void navigate(NSString *address) {
     NSArray<Tile *> *tiles = targetTiles(), *all = surfaceOf(page()).subviews;
     BOOL fresh = YES;
     for (Tile *tile in all) fresh &= blank(tile);
+    if (linked(surfaceOf(page()))) visit(surfaceOf(page()), address, NO);
     for (Tile *tile in fresh ? all : tiles) [tile follow:address];
 }
 static void chooseViewport(NSEvent *event) {
@@ -657,6 +708,15 @@ static void stopEditingAddress(void) {
     [page() focus];
 }
 static void command(SEL action) {
+    Surface *surface = surfaceOf(page());
+    if (linked(surface) && action != @selector(refresh)) {
+        NSUInteger to = surface.step + (action == @selector(goBack) ? -1 : 1);
+        if (to >= surface.trail.count) return;
+        surface.step = to;
+        surface.touched = NO;
+        for (Tile *tile in surface.subviews) [tile follow:surface.trail[to] by:action];
+        return;
+    }
     for (Tile *tile in targetTiles()) {
         NSView<BrowPage> *p = tile.page;
         BOOL able = action == @selector(goBack) ? p.canGoBack : action == @selector(goForward) ? p.canGoForward : p.address.length > 0;

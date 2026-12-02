@@ -59,13 +59,18 @@ static NSString *viewportHint(void) {
     [self syncViewports];
 }
 - (void)followNavigation {
-    NSArray<Tile *> *tiles = surfaceOf(page()).subviews;
-    Tile *leader = nil;
+    Surface *surface = surfaceOf(page());
+    NSArray<Tile *> *tiles = surface.subviews;
+    Tile *leader = nil, *first = tiles.firstObject;
     for (Tile *tile in tiles)
         if ([tile led] && !leader) leader = tile;
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"isolateViewports"]) return;
+    if (leader && tiles.count > 1) visit(surface, leader.address, !surface.touched);
     for (Tile *tile in tiles)
         if (leader && tile != leader && ![tile.page.address isEqual:leader.address]) [tile follow:leader.address];
+    NSString *now = first.page.address;
+    BOOL arrived = !leader && !first.pending && !first.page.loading && !empty(now) && ![now isEqual:first.origin];
+    if (arrived && tiles.count > 1 && surface.trail.count) surface.trail[surface.step] = now;
 }
 - (void)syncViewports {
     Surface *surface = surfaceOf(page());
@@ -95,13 +100,21 @@ static NSString *viewportHint(void) {
         tile.preset = index.integerValue;
         if (address.length) [tile follow:address];
     }
+    if (tiles.count == 1 && surface.subviews.count > 1) {
+        retrace(surface, kept.page);
+        NSString *heading = empty(kept.pending) ? kept.page.address : kept.pending;
+        if (!empty(heading)) visit(surface, heading, NO);
+    }
     [surface sortSubviewsUsingFunction:presetOrder context:(__bridge void *)wanted];
     BOOL separate = separatePages() && surface.subviews.count > 1;
+    for (Tile *tile in surface.subviews)
+        if ([tile.page isKindOfClass:WebPage.class]) ((WebPage *)tile.page).allowsBackForwardNavigationGestures = !linked(surface);
     if (surface.apart && !separate) {
         Tile *lead = activeKept && !blank((Tile *)active.superview) ? (Tile *)active.superview : nil;
         for (Tile *tile in surface.subviews)
             if (!lead && !blank(tile)) lead = tile;
         NSString *shared = empty(lead.pending) ? lead.page.address : lead.pending;
+        if (linked(surface)) visit(surface, shared, NO);
         for (Tile *tile in surface.subviews) {
             BOOL there = [tile.page.address isEqual:shared] && !tile.pending && !tile.page.loading;
             if (lead && tile != lead && !there) [tile follow:shared];

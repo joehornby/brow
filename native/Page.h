@@ -10,6 +10,8 @@
 - (BOOL)canGoForward;
 - (void)goBack;
 - (void)goForward;
+- (NSArray<NSString *> *)history;
+- (NSUInteger)historyIndex;
 - (void)refresh;
 - (void)samplePage:(void (^)(NSImage *image))completion;
 - (BOOL)loading;

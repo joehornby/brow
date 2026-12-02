@@ -107,6 +107,15 @@ static NSString *take_string(cef_string_userfree_t s) {
     cef_string_userfree_free(s);
     return out;
 }
+static cef_navigation_entry_visitor_t visitor;
+static NSMutableArray<NSString *> *entries;
+static NSUInteger currentEntry;
+static int visitEntry(cef_navigation_entry_visitor_t *s, cef_navigation_entry_t *entry, int current, int index, int total) {
+    [entries addObject:take_string(entry->get_url(entry))];
+    if (current) currentEntry = index;
+    DROP(entry);
+    return 1;
+}
 static void commandLine(cef_app_t *s, const cef_string_t *type, cef_command_line_t *line) {
     if (!type || !type->length) {
         cef_string_t name = string(@"autoplay-policy"), value = string(@"no-user-gesture-required");
@@ -135,6 +144,8 @@ static bool start(void) {
     display.on_address_change = addressChanged;
     load.base = permanent(sizeof(load));
     load.on_loading_state_change = loadingChanged;
+    visitor.base = permanent(sizeof(visitor));
+    visitor.visit = visitEntry;
     client.get_display_handler = get_display;
     client.get_load_handler = get_load;
     client.get_life_span_handler = get_life;
@@ -259,6 +270,19 @@ static void captureResult(cef_dev_tools_message_observer_t *observer, cef_browse
 }
 - (void)goForward {
     self.browser->go_forward(self.browser);
+}
+- (NSArray<NSString *> *)history {
+    entries = [NSMutableArray array];
+    currentEntry = 0;
+    if (!self.browser) return entries;
+    cef_browser_host_t *h = self.browser->get_host(self.browser);
+    h->get_navigation_entries(h, &visitor, 0);
+    DROP(h);
+    return entries;
+}
+- (NSUInteger)historyIndex {
+    [self history];
+    return currentEntry;
 }
 - (void)refresh {
     self.browser->reload(self.browser);
