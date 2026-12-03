@@ -392,6 +392,7 @@ static CGColorRef captionColor(BOOL selected) {
     if (tile.record.stack == serial) return;
     tile.record.stack = ++serial;
     [self restack];
+    saveViews();
 }
 - (NSView *)hitTest:(NSPoint)point {
     if (!self.interactive) return nil;
@@ -592,7 +593,7 @@ static CGColorRef captionColor(BOOL selected) {
     icon.frame = CGRectMake(width - 21, 3, 14, 14);
     icon.hidden = !extra;
     tile.caption.frame = CGRectMake(round(NSMidX(rect) - width / 2), NSMinY(rect) - 26, width, 20);
-    tile.caption.hidden = !text || width > NSWidth(rect);
+    tile.caption.hidden = !text || (width > NSWidth(rect) && !(canvasMode() && self.subviews.count > 1));
     [CATransaction commit];
 }
 - (void)bar:(Tile *)tile under:(NSRect)rect shown:(BOOL)shown {
@@ -691,6 +692,7 @@ static CGColorRef captionColor(BOOL selected) {
 @property NSDictionary *base;
 @property CGFloat viewScale;
 @property NSRect systemFrame;
+@property BOOL owed;
 - (void)syncViewports;
 - (void)fitCanvas;
 - (void)tidy:(id)sender;
@@ -1452,8 +1454,8 @@ static NSString *selectedIcon(void) {
     [self updateWindowCorners];
 }
 - (void)windowDidMove:(NSNotification *)note { [self positionPill]; [self updateWindowCorners]; [self syncGeometryFields]; }
-- (void)windowDidChangeScreen:(NSNotification *)note { [self fitCanvas]; [self positionPill]; [self updateWindowCorners]; }
-- (void)applicationDidChangeScreenParameters:(NSNotification *)note { [self fitCanvas]; }
+- (void)windowDidChangeScreen:(NSNotification *)note { self.rows = 0; [self fitCanvas]; [self positionPill]; [self updateWindowCorners]; }
+- (void)applicationDidChangeScreenParameters:(NSNotification *)note { self.rows = 0; [self fitCanvas]; }
 - (NSSize)windowWillResize:(NSWindow *)sender toSize:(NSSize)size {
     return self.canvas && sender.inLiveResize ? sender.frame.size : size;
 }
@@ -1461,16 +1463,18 @@ static NSString *selectedIcon(void) {
 - (void)fitCanvas {
     BOOL canvas = canvasMode(), changed = canvas != self.canvas, fixed = self.inFullScreen && !self.focusMode;
     NSRect now = self.focusMode ? self.preferredFrame : self.window.frame;
-    if (changed && canvas) self.systemFrame = fixed ? NSZeroRect : now;
+    if (changed && canvas && !self.owed) self.systemFrame = fixed ? NSZeroRect : now;
     if (canvas && !fixed && NSIsEmptyRect(self.systemFrame)) self.systemFrame = now;
     if (changed && !canvas) {
         self.manualLayout = NO;
         unlockViews();
     }
+    if (changed) self.owed = !canvas && fixed;
+    BOOL back = !canvas && (changed || self.owed) && !NSIsEmptyRect(self.systemFrame);
     self.canvas = canvas;
     self.window.movable = !canvas;
-    NSRect target = canvas ? (self.window.screen ?: NSScreen.mainScreen).visibleFrame
-                  : changed && !NSIsEmptyRect(self.systemFrame) ? self.systemFrame : now;
+    NSRect target = canvas ? (self.window.screen ?: NSScreen.mainScreen).visibleFrame : back ? self.systemFrame : now;
+    if (!fixed) self.owed = NO;
     if (!fixed && !NSEqualRects(target, now)) {
         if (self.focusMode) {
             self.preferredFrame = target;
