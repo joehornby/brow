@@ -2,7 +2,7 @@
 
 # Brow
 
-Brow is a macOS browser for presenting interactive prototypes. Set the viewport to the size you designed for, choose WebKit or Chromium for each tab, and hide the controls when you’re ready to present.
+Brow is a macOS browser for presenting interactive prototypes. Set the window to the size you designed for, show one page in many views side by side, choose WebKit or Chromium for each tab, and hide the controls when you’re ready to present.
 
 ![The Counterform prototype in a rounded Brow window. The floating pill below it shows Back, Forward, Reload, the page address, and window controls.](assets/screenshots/window.jpg)
 
@@ -47,7 +47,7 @@ Press **⌘L** to open the larger address and tab palette, even while the pill i
 
 ## Set the frame
 
-Brow opens centred at **1200 × 800 points**, or as large as the display allows. Click the resize icon in the floating toolbar to set the width, height, and position. Drag the **Width** and **Height** sliders, or click a slider to jump near a tenth of the range. You can also type a number, and a number that is larger than the screen snaps to the screen size. Edits take effect as you type, so you can find a responsive breakpoint while the prototype is running. Press **⌥⌘C** to centre the result. Drag near the top edge, or hold **Option** and drag anywhere on the page.
+Brow opens centred at **1200 × 800 points**, or as large as the display allows. Click the resize icon in the floating toolbar to set the width, height, and position. Drag the **Width** and **Height** sliders, or click a slider to jump near a tenth of the range. You can also type a number, and a number that is larger than the screen snaps to the screen size. Edits take effect as you type, so you can find a responsive breakpoint while the prototype is running. Press **⌥⌘C** to centre the result. To move the window, drag near the top edge, or hold **Option** and drag anywhere on the page. These controls apply to one page. With two or more views, the canvas sets the size.
 
 ## Present at that size
 
@@ -55,15 +55,38 @@ Press **⇧⌘F** for **Focus mode**. Brow gives the presentation its own full-s
 
 ![The same prototype in Focus mode, centred at its original size against Brow’s page-coloured backdrop with the toolbar hidden.](assets/screenshots/focus.jpg)
 
-## Show one page in many viewports
+## Show one page in many views
 
-Click the devices icon in the floating toolbar and select the viewports that you want: **iPhone**, **iPhone Duo**, **iPhone Duo, open**, **iPad** or **Desktop**. Brow opens the page one time for each viewport and puts the copies in a grid. The Brow window becomes an invisible frame for the grid, and each copy looks like a separate window with its own shadow. A label below each copy gives the name and the size of its viewport. Each copy lays out at the full size of its viewport, then scales, with its content, to fit the window. The copies in a row have the same top and bottom edges, each row has the same width, and each copy keeps its aspect ratio. Resize the window to change the size of the grid. To change the order, drag a label. The copy moves with the pointer, and a blue line shows where it will go when you release it.
+A view shows the page at a fixed layout size, its viewport. Click the devices icon in the floating toolbar to open **Views**.
 
-Each copy scrolls independently. When you follow a link in one copy, the other copies go to the same address. The address field, Back, Forward and Reload apply to all the copies.
+### Add and change views
 
-To show a different page in each viewport, clear **Same page in all viewports** in the same menu. An address bar shows below the label of each viewport. Click an address bar, type an address or a search term, and press **Return** to change the page in that viewport only. Press **Esc** to cancel. A link that you follow changes only its own viewport. When you click a viewport or its address bar, it becomes the selected viewport, and its label turns blue while the address bars show. A new tab opens the address in all its viewports. Back, Forward, Reload and the address field in the toolbar apply only to the selected viewport. Press **⌘ + backslash** to hide the toolbar and the address bars together before you present. The grid then grows into the space that the address bars used. When you select **Same page in all viewports** again, all the viewports go to the page in the selected viewport.
+- **Add:** click **Add View** and select a preset: **iPhone**, **iPhone Duo**, **iPhone Duo, open**, **iPad** or **Desktop**. Select **Custom Size…** for a view of 800 × 600 points. You can add the same preset more than one time, up to 8 views.
+- **Resize:** type a width and a height, from 200 to 4000 points, in the row of the view. The view changes while you type. A preset with a different size gets the name **Custom**.
+- **Rotate:** click the rotate button in the row, or the rotate mark at the end of the label below the view. The width and the height change places, and the view keeps its name.
+- **Remove:** click the remove button at the end of the row.
 
-Clear all the selections to go back to one page that fills the window. Apple does not publish the point sizes of the iPhone Duo displays, so those two sizes are estimates from its pixel sizes.
+With one view, Brow keeps the usual window. The page lays out at the size of the view, then scales to fit the window. Remove all the views to go back to one page that fills the window.
+
+### Arrange views on the canvas
+
+With two or more views, the Brow window becomes the canvas. The canvas fills the usable area of the display, and you cannot move or resize it. Each view looks like a separate window, with a label below it that gives its name and its size. All views show at the same scale, so you can compare their sizes. A view does not show larger than its layout size.
+
+At first, Brow arranges the views automatically, in rows, at the largest scale that fits. To move a view, drag its label. The view stays where you release it and comes to the front. Views can overlap. After you move a view, the layout stays as you made it.
+
+- **Snap to grid** puts the top-left corner of a view on a 24 point grid when you release it.
+- **Margin** sets the empty space at each edge of the canvas, from 0 to 200 points. Views cannot go into the margins. When you drag the slider, the arrangement stays the same. If the views do not fit, they become smaller together.
+- **Tidy**, or **⌥⌘T**, arranges the views automatically again.
+
+Brow keeps the views, their sizes and your layout when you quit. If a saved view is outside the canvas, for example on a smaller display, Brow moves it inside.
+
+### Same page or different pages
+
+Each view scrolls independently. When you follow a link in one view, the other views go to the same address. The address field, Back, Forward and Reload apply to all the views.
+
+To show a different page in each view, clear **Same page in all views**. An address bar then shows below each label. Type an address or a search term in it and press **Return** to change that view only. A link changes only its own view. Click a view to select it. Its label turns blue, and the toolbar controls apply only to that view. Press **⌘ + backslash** to hide the toolbar and the address bars together before you present. When you select **Same page in all views** again, all the views go to the page in the selected view.
+
+Apple does not publish the point sizes of the iPhone Duo displays, so those two sizes are estimates from its pixel sizes.
 
 ## Compare WebKit and Chromium, tab by tab
 
@@ -84,12 +107,13 @@ WebKit is the default for new tabs. You can change that default in the same pane
 | Reload | ⌘R |
 | Toggle the toolbar | ⌘ + backslash |
 | Centre the window / fill the usable screen | ⌥⌘C / ⌥⌘F |
+| Arrange the views automatically (Tidy) | ⌥⌘T |
 | Toggle Focus mode / regular full screen | ⇧⌘F / ⌃⌘F |
 | Open Settings | ⌘, |
 
 ## Build and run
 
-Brow runs on Apple silicon Macs. Install Rust and the Xcode command line tools, then run the following from the repository root.
+Brow runs on Apple silicon Macs with macOS 14 or later. Install Rust and the Xcode command line tools, then run the following from the repository root.
 
 ```sh
 scripts/build-app
