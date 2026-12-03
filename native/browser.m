@@ -24,13 +24,19 @@ extern char *brow_destination(const char *);
 static BOOL dragPageWindow(NSEvent *event);
 static BOOL prepareQuit(void);
 static void dismissPillTip(void);
-static void moveViewport(NSUInteger from, NSUInteger to);
 static void chooseViewport(NSEvent *event);
 static void noteInput(NSEvent *event);
-@class Tile;
+@class Tile, Viewport;
 static void editAddress(Tile *tile);
 static void stopEditingAddress(void);
 static BOOL reducedMotion(void);
+static BOOL canvasMode(void);
+static CGFloat footSpace(void);
+static NSRect canvasRect(NSRect bounds);
+static CGFloat placeViews(NSRect bounds);
+static void moveView(Viewport *view, NSPoint at);
+static void rotateView(Viewport *view);
+static void saveViews(void);
 
 @interface BrowApplication : NSApplication <CefAppProtocol>
 @property(getter=isHandlingSendEvent) BOOL handlingSendEvent;
@@ -52,7 +58,7 @@ static BOOL reducedMotion(void);
             NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
             NSString *key = event.charactersIgnoringModifiers.lowercaseString;
             BOOL reserved = (flags == NSEventModifierFlagCommand && [@"ltwrq[],123456789\\" containsString:key]) ||
-                (flags == (NSEventModifierFlagOption | NSEventModifierFlagCommand) && [@"cf" containsString:key]) ||
+                (flags == (NSEventModifierFlagOption | NSEventModifierFlagCommand) && [@"cft" containsString:key]) ||
                 ((flags == (NSEventModifierFlagShift | NSEventModifierFlagCommand) ||
                   flags == (NSEventModifierFlagControl | NSEventModifierFlagCommand)) && [key isEqual:@"f"]);
             if (reserved && key.length == 1 && [self.mainMenu performKeyEquivalent:event])
@@ -139,13 +145,37 @@ static char webNavigationContext;
 - (BOOL)canBecomeKeyWindow { return YES; }
 @end
 
+@interface Viewport : NSObject
+@property NSUInteger ident, stack;
+@property NSString *name;
+@property NSSize size;
+@property NSPoint at;
+@property BOOL placed;
++ (instancetype)named:(NSString *)name size:(NSSize)size;
+- (NSString *)title;
+@end
+static NSUInteger serial;
+static const NSUInteger viewLimit = 8;
+@implementation Viewport
++ (instancetype)named:(NSString *)name size:(NSSize)size {
+    Viewport *view = [self new];
+    view.name = name;
+    view.size = size;
+    view.ident = view.stack = ++serial;
+    return view;
+}
+- (NSString *)title {
+    return [NSString stringWithFormat:@"%@ · %g × %g", self.name, self.size.width, self.size.height];
+}
+@end
+
 @interface Tile : NSView
 @property NSView<BrowPage> *page;
 @property NSString *address, *target, *origin;
 @property CFTimeInterval followed, asked;
 @property BOOL sawLoading;
 @property CALayer *caption, *bar;
-@property NSInteger preset;
+@property Viewport *record;
 - (NSString *)pending;
 @end
 @implementation Tile
@@ -222,6 +252,63 @@ static void arrangeViewports(const NSSize *sizes, NSUInteger count, NSRect area,
     }
 }
 
+static CGFloat tidyViews(NSArray<Viewport *> *views, NSRect area, CGFloat gap, CGFloat foot, NSUInteger *kept) {
+    NSUInteger count = views.count, best = 0, last[count], rows = 0, fixed = *kept <= 1u << (count - 1) ? *kept : 0;
+    double top = 0, tall[count], block = -gap;
+    for (NSUInteger breaks = 0; breaks < 1u << (count - 1); breaks++) {
+        double scale = 1, width = 0, height = 0, high = 0, lines = 0;
+        NSUInteger start = 0;
+        if (fixed && breaks + 1 != fixed) continue;
+        for (NSUInteger i = 0; i < count; i++) {
+            width += views[i].size.width;
+            high = MAX(high, views[i].size.height);
+            if (i + 1 < count && !(breaks >> i & 1)) continue;
+            scale = MIN(scale, (NSWidth(area) - count - gap * (i - start)) / width);
+            height += high;
+            lines++;
+            width = high = 0;
+            start = i + 1;
+        }
+        scale = MIN(scale, (NSHeight(area) - count - (gap + foot) * lines + gap) / height);
+        if (scale > top) {
+            top = scale;
+            best = breaks;
+        }
+    }
+    top = MAX(top, .01);
+    *kept = best + 1;
+    for (NSUInteger i = 0; i < count; i++)
+        if (i + 1 == count || best >> i & 1) last[rows++] = i;
+    for (NSUInteger r = 0, i = 0; r < rows; r++) {
+        for (tall[r] = 0; i <= last[r]; i++) tall[r] = MAX(tall[r], round(views[i].size.height * top));
+        block += tall[r] + foot + gap;
+    }
+    double y = round(NSMidY(area) + block / 2);
+    for (NSUInteger r = 0, i = 0; r < rows; r++) {
+        double width = -gap;
+        for (NSUInteger j = i; j <= last[r]; j++) width += round(views[j].size.width * top) + gap;
+        double x = round(NSMidX(area) - width / 2);
+        for (; i <= last[r]; i++) {
+            views[i].at = NSMakePoint(x - NSMinX(area), NSMaxY(area) - y);
+            views[i].placed = YES;
+            x += round(views[i].size.width * top) + gap;
+        }
+        y -= tall[r] + foot + gap;
+    }
+    return top;
+}
+
+static NSRect viewRect(Viewport *view, NSRect canvas, CGFloat scale) {
+    CGFloat w = round(view.size.width * scale), h = round(view.size.height * scale);
+    return NSMakeRect(NSMinX(canvas) + view.at.x, NSMaxY(canvas) - view.at.y - h, w, h);
+}
+
+static CGFloat snapped(CGFloat value, CGFloat limit, BOOL snap) {
+    if (snap) value = round(value / 24) * 24;
+    if (snap && value > limit) value -= ceil((value - limit) / 24) * 24;
+    return round(MAX(0, MIN(limit, value)));
+}
+
 static CATransform3D shown(CALayer *layer, NSRect at) {
     CGRect now = layer.frame;
     CGPoint pin = layer.position;
@@ -246,8 +333,6 @@ static void spring(CALayer *layer, NSString *path, id from, id to, NSString *key
 
 @interface Surface : NSView
 @property BOOL interactive;
-@property NSArray<NSValue *> *viewports;
-@property NSArray<NSString *> *titles;
 @property(weak) Tile *selected;
 @property BOOL bars, apart, touched;
 @property NSMutableArray<NSString *> *trail;
@@ -256,10 +341,14 @@ static void spring(CALayer *layer, NSString *path, id from, id to, NSString *key
 @property BOOL lifted;
 @property NSPoint grip;
 @property NSRect home, foot, barHome;
-@property NSInteger slot;
-@property CALayer *marker;
+@property NSPoint landing;
 - (void)arrange;
 - (NSRect)handle:(Tile *)tile;
+- (NSRect)turnRect:(Tile *)tile;
+- (NSRect)barRect:(Tile *)tile;
+- (NSArray<Tile *> *)stacked;
+- (void)front:(Tile *)tile;
+- (void)settle:(void (^)(void))change;
 - (void)select:(Tile *)tile;
 - (void)showAddresses;
 @end
@@ -287,12 +376,41 @@ static CGColorRef captionColor(BOOL selected) {
     for (Tile *each in self.subviews) each.caption.backgroundColor = captionColor(each == tile && self.bars);
     [CATransaction commit];
 }
+- (NSArray<Tile *> *)stacked {
+    return [self.subviews sortedArrayUsingComparator:^NSComparisonResult(Tile *a, Tile *b) {
+        return [@(a.record.stack) compare:@(b.record.stack)];
+    }];
+}
+- (void)restack {
+    NSArray<Tile *> *tiles = [self stacked];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (NSUInteger i = 0; i < tiles.count; i++) tiles[i].layer.zPosition = tiles[i].caption.zPosition = tiles[i].bar.zPosition = i;
+    [CATransaction commit];
+}
+- (void)front:(Tile *)tile {
+    if (tile.record.stack == serial) return;
+    tile.record.stack = ++serial;
+    [self restack];
+    saveViews();
+}
 - (NSView *)hitTest:(NSPoint)point {
     if (!self.interactive) return nil;
     NSPoint local = [self convertPoint:point fromView:self.superview];
-    for (Tile *tile in self.subviews)
-        if (NSPointInRect(local, [self handle:tile]) || NSPointInRect(local, [self barRect:tile])) return self;
+    for (Tile *tile in [self stacked].reverseObjectEnumerator) {
+        if (NSPointInRect(local, [self turnRect:tile]) || NSPointInRect(local, [self handle:tile]) || NSPointInRect(local, [self barRect:tile]))
+            return self;
+        NSView *hit = [tile hitTest:local];
+        if (hit) return hit;
+    }
     return [super hitTest:point];
+}
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+- (NSRect)turnRect:(Tile *)tile {
+    if (!tile.record || !tile.caption || tile.caption.hidden) return NSZeroRect;
+    CALayer *live = [tile.caption animationForKey:@"settle"] ? tile.caption.presentationLayer : nil;
+    CGRect frame = (live ?: tile.caption).frame;
+    return NSMakeRect(CGRectGetMaxX(frame) - 24, CGRectGetMinY(frame) - 3, 30, 26);
 }
 - (NSRect)barRect:(Tile *)tile {
     if (!self.bars || !tile.bar || tile.bar.hidden) return NSZeroRect;
@@ -303,28 +421,33 @@ static CGColorRef captionColor(BOOL selected) {
     [self arrange];
 }
 - (NSRect)handle:(Tile *)tile {
-    BOOL usable = self.viewports.count > 1 && tile.caption && !tile.caption.hidden;
+    BOOL usable = canvasMode() && self.subviews.count > 1 && tile.caption && !tile.caption.hidden;
     CALayer *live = [tile.caption animationForKey:@"settle"] ? tile.caption.presentationLayer : nil;
     return usable ? NSInsetRect((live ?: tile.caption).frame, -6, -3) : NSZeroRect;
 }
 - (void)resetCursorRects {
     for (Tile *tile in self.subviews) {
         [self addCursorRect:[self handle:tile] cursor:NSCursor.openHandCursor];
+        [self addCursorRect:[self turnRect:tile] cursor:NSCursor.pointingHandCursor];
         [self addCursorRect:[self barRect:tile] cursor:NSCursor.IBeamCursor];
     }
 }
 - (void)mouseDown:(NSEvent *)event {
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    for (Tile *tile in self.subviews)
+    for (Tile *tile in [self stacked].reverseObjectEnumerator) {
         if (NSPointInRect(point, [self barRect:tile])) return editAddress(tile);
-    for (Tile *tile in self.subviews)
-        if (NSPointInRect(point, [self handle:tile])) self.held = tile;
+        if (NSPointInRect(point, [self turnRect:tile])) return rotateView(tile.record);
+        if (NSPointInRect(point, [self handle:tile])) {
+            self.held = tile;
+            break;
+        }
+    }
     if (!self.held) return [super mouseDown:event];
     self.grip = point;
-    self.slot = -1;
     self.home = self.held.frame;
     self.foot = self.held.caption.frame;
     self.barHome = self.held.bar.frame;
+    self.landing = self.held.record.at;
 }
 - (void)mouseDragged:(NSEvent *)event {
     Tile *tile = self.held;
@@ -334,7 +457,7 @@ static CGColorRef captionColor(BOOL selected) {
     if (!self.lifted) {
         if (hypot(dx, dy) < 4) return;
         self.lifted = YES;
-        for (Tile *other in self.subviews) other.layer.zPosition = other.caption.zPosition = other.bar.zPosition = other == tile;
+        tile.layer.zPosition = tile.caption.zPosition = tile.bar.zPosition = self.subviews.count;
         CALayer *live = [tile.layer animationForKey:@"settle"] ? tile.layer.presentationLayer : nil;
         CATransform3D start = (live ?: tile.layer).transform;
         [tile.layer removeAnimationForKey:@"settle"];
@@ -343,6 +466,13 @@ static CGColorRef captionColor(BOOL selected) {
             spring(tile.layer, @"transform", [NSValue valueWithCATransform3D:start],
                    [NSValue valueWithCATransform3D:shown(tile.layer, raised)], @"lift");
     }
+    NSRect canvas = canvasRect(self.bounds);
+    BOOL snap = [NSUserDefaults.standardUserDefaults boolForKey:@"snapViews"];
+    self.landing = NSMakePoint(snapped(NSMinX(self.home) + dx - NSMinX(canvas), NSWidth(canvas) - NSWidth(self.home), snap),
+                               snapped(NSMaxY(canvas) - NSMaxY(self.home) - dy,
+                                       NSHeight(canvas) - NSHeight(self.home) - footSpace(), snap));
+    dx = NSMinX(canvas) + self.landing.x - NSMinX(self.home);
+    dy = NSMaxY(canvas) - self.landing.y - NSMaxY(self.home);
     [NSCursor.closedHandCursor set];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -350,7 +480,6 @@ static CGColorRef captionColor(BOOL selected) {
     tile.caption.frame = NSOffsetRect(self.foot, dx, dy);
     tile.bar.frame = NSOffsetRect(self.barHome, dx, dy);
     [CATransaction commit];
-    [self markSlotNear:NSMakePoint(NSMidX(self.home) + dx, NSMidY(self.home) + dy)];
     [self.window invalidateShadow];
 }
 - (void)mouseUp:(NSEvent *)event {
@@ -360,9 +489,12 @@ static CGColorRef captionColor(BOOL selected) {
         self.held = nil;
         return;
     }
+    moveView(tile.record, self.landing);
+    [self settle:^{ [self arrange]; }];
+    [NSCursor.arrowCursor set];
+}
+- (void)settle:(void (^)(void))change {
     NSArray<Tile *> *tiles = self.subviews.copy;
-    NSUInteger from = [tiles indexOfObjectIdenticalTo:tile];
-    NSInteger slot = self.slot;
     NSMutableArray<NSValue *> *before = [NSMutableArray array];
     for (Tile *each in tiles) {
         CALayer *live = each.layer.animationKeys.count ? each.layer.presentationLayer : nil;
@@ -372,9 +504,7 @@ static CGColorRef captionColor(BOOL selected) {
         [before addObject:[NSValue valueWithPoint:(label ?: each.caption).position]];
         [before addObject:[NSValue valueWithPoint:(bar ?: each.bar).position]];
     }
-    if (slot >= 0) moveViewport(from, slot > (NSInteger)from ? slot - 1 : slot);
-    else [self arrange];
-    [NSCursor.arrowCursor set];
+    change();
     if (reducedMotion()) return;
     [CATransaction begin];
     [CATransaction setCompletionBlock:^{ [self.window invalidateShadow]; }];
@@ -391,70 +521,26 @@ static CGColorRef captionColor(BOOL selected) {
     }
     [CATransaction commit];
 }
-- (void)markSlotNear:(NSPoint)point {
-    NSArray<Tile *> *tiles = self.subviews;
-    NSUInteger from = [tiles indexOfObjectIdenticalTo:self.held];
-    CGFloat best = CGFLOAT_MAX;
-    NSInteger slot = -1;
-    NSRect line = NSZeroRect;
-    for (NSUInteger i = 0; i < tiles.count; i++) {
-        NSRect f = i == from ? self.home : tiles[i].frame;
-        CGFloat away = MAX(0, MAX(NSMinY(f) - point.y, point.y - NSMaxY(f)));
-        for (NSUInteger side = 0; side < 2; side++) {
-            CGFloat x = side ? NSMaxX(f) + 8 : NSMinX(f) - 8, distance = hypot(point.x - x, away);
-            if (distance >= best) continue;
-            best = distance;
-            slot = i + side;
-            line = NSMakeRect(MAX(2, MIN(NSWidth(self.bounds) - 5, x - 1.5)), NSMinY(f), 3, NSHeight(f));
-        }
-    }
-    if (slot == (NSInteger)from || slot == (NSInteger)from + 1) slot = -1;
-    [self mark:slot at:line];
-}
-- (void)mark:(NSInteger)slot at:(NSRect)line {
-    if (!self.marker) {
-        CALayer *marker = self.marker = [CALayer layer];
-        marker.backgroundColor = [NSColor colorWithSRGBRed:.25 green:.62 blue:1 alpha:1].CGColor;
-        marker.cornerRadius = 1.5;
-        marker.shadowColor = NSColor.systemBlueColor.CGColor;
-        marker.shadowOffset = CGSizeZero;
-        marker.shadowRadius = 9;
-        marker.shadowOpacity = 1;
-        marker.zPosition = 2;
-        marker.opacity = 0;
-        [self.layer addSublayer:marker];
-    }
-    BOOL was = self.slot >= 0;
-    self.slot = slot;
-    [CATransaction begin];
-    [CATransaction setDisableActions:!was || reducedMotion()];
-    [CATransaction setAnimationDuration:.16];
-    if (slot >= 0) self.marker.frame = line;
-    [CATransaction commit];
-    [CATransaction begin];
-    [CATransaction setDisableActions:reducedMotion()];
-    [CATransaction setAnimationDuration:.12];
-    self.marker.opacity = slot >= 0;
-    [CATransaction commit];
-}
 - (void)arrange {
     stopEditingAddress();
     if (self.held) {
         [self.held.layer removeAnimationForKey:@"lift"];
         self.held = nil;
         self.lifted = NO;
-        [self mark:-1 at:NSZeroRect];
     }
     NSArray<Tile *> *tiles = self.subviews;
-    NSUInteger count = MIN(tiles.count, self.viewports.count);
     if (!tiles.count || NSWidth(self.bounds) < 64 || NSHeight(self.bounds) < 64) return;
+    NSUInteger count = tiles[0].record ? tiles.count : 0;
     NSSize sizes[count + 1];
     NSRect rects[count + 1];
     sizes[0] = self.bounds.size;
     rects[0] = self.bounds;
     for (NSUInteger i = 0; i < count; i++)
-        sizes[i] = self.viewports[i].sizeValue;
-    if (count) arrangeViewports(sizes, count, self.bounds, 16, self.bars ? 54 : 26, rects);
+        sizes[i] = tiles[i].record.size;
+    CGFloat scale = count > 1 && canvasMode() ? placeViews(self.bounds) : 0;
+    for (NSUInteger i = 0; i < count && scale; i++)
+        rects[i] = viewRect(tiles[i].record, canvasRect(self.bounds), scale);
+    if (count && !scale) arrangeViewports(sizes, count, self.bounds, 16, self.bars ? 54 : 26, rects);
     for (NSUInteger i = 0; i < MAX(count, 1); i++) {
         Tile *tile = tiles[i];
         NSRect inner = {NSZeroPoint, rects[i].size};
@@ -465,9 +551,10 @@ static CGColorRef captionColor(BOOL selected) {
         tile.bounds = inner;
         tile.page.frame = inner;
         tile.layer.cornerRadius = count ? 16 * NSWidth(inner) / NSWidth(rects[i]) : 0;
-        [self caption:tile text:count ? self.titles[i] : nil under:rects[i]];
+        [self caption:tile text:count ? tile.record.title : nil under:rects[i]];
         [self bar:tile under:rects[i] shown:count && self.bars];
     }
+    [self restack];
     [self.window invalidateShadow];
     [self.window invalidateCursorRectsForView:self];
 }
@@ -476,26 +563,37 @@ static CGColorRef captionColor(BOOL selected) {
         tile.caption = [CALayer layer];
         tile.caption.cornerRadius = 10;
         [tile.caption addSublayer:[CATextLayer layer]];
+        [tile.caption addSublayer:[CALayer layer]];
         [self.layer addSublayer:tile.caption];
     }
+    NSImageSymbolConfiguration *ink = [[NSImageSymbolConfiguration configurationWithPointSize:10 weight:NSFontWeightMedium]
+        configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[NSColor.whiteColor]]];
+    NSImage *turn = [[NSImage imageWithSystemSymbolName:@"rectangle.portrait.rotate" accessibilityDescription:nil] imageWithSymbolConfiguration:ink];
+    CALayer *icon = tile.caption.sublayers.lastObject;
+    CGFloat scale = self.window.backingScaleFactor ?: 2, extra = tile.record ? 18 : 0;
     NSDictionary *style = @{NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
                             NSForegroundColorAttributeName: NSColor.whiteColor};
     NSString *shown = text ?: @"";
     NSSize size = [shown sizeWithAttributes:style];
-    if (size.width + 16 > NSWidth(rect)) {
+    if (size.width + 16 + extra > NSWidth(rect)) {
         shown = [shown componentsSeparatedByString:@" · "].firstObject;
         size = [shown sizeWithAttributes:style];
     }
     CATextLayer *label = (CATextLayer *)tile.caption.sublayers.firstObject;
-    CGFloat width = ceil(size.width) + 16;
+    CGFloat width = ceil(size.width) + 16 + extra;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     tile.caption.backgroundColor = captionColor(tile == self.selected && self.bars);
     label.string = [[NSAttributedString alloc] initWithString:shown attributes:style];
-    label.contentsScale = self.window.backingScaleFactor ?: 2;
+    label.contentsScale = scale;
     label.frame = CGRectMake(8, round((20 - ceil(size.height)) / 2), ceil(size.width), ceil(size.height));
+    icon.contents = [turn layerContentsForContentsScale:scale];
+    icon.contentsScale = scale;
+    icon.contentsGravity = kCAGravityResizeAspect;
+    icon.frame = CGRectMake(width - 21, 3, 14, 14);
+    icon.hidden = !extra;
     tile.caption.frame = CGRectMake(round(NSMidX(rect) - width / 2), NSMinY(rect) - 26, width, 20);
-    tile.caption.hidden = !text || width > NSWidth(rect);
+    tile.caption.hidden = !text || (width > NSWidth(rect) && !(canvasMode() && self.subviews.count > 1));
     [CATransaction commit];
 }
 - (void)bar:(Tile *)tile under:(NSRect)rect shown:(BOOL)shown {
@@ -543,7 +641,6 @@ static CGColorRef captionColor(BOOL selected) {
 }
 - (void)add:(NSView<BrowPage> *)page {
     Tile *tile = [[Tile alloc] initWithFrame:self.bounds];
-    tile.preset = -1;
     tile.wantsLayer = YES;
     tile.layer.masksToBounds = YES;
     tile.layer.cornerCurve = kCACornerCurveContinuous;
@@ -589,14 +686,23 @@ static CGColorRef captionColor(BOOL selected) {
 @property NSButton *popoverAnchor;
 @property NSRectEdge popoverEdge;
 @property NSArray<NSTextField *> *quickFields;
-@property NSArray<NSNumber *> *viewports;
+@property NSArray<Viewport *> *viewports;
+@property BOOL canvas, manualLayout;
+@property NSUInteger rows;
+@property NSDictionary *base;
+@property CGFloat viewScale;
+@property NSRect systemFrame;
+@property BOOL owed;
 - (void)syncViewports;
+- (void)fitCanvas;
+- (void)tidy:(id)sender;
+- (void)applyMargin:(NSInteger)margin;
+- (void)rotate:(Viewport *)view;
 - (void)syncPillNavigation:(NSNotification *)note;
 - (void)editViewportAddress:(Tile *)tile;
 - (void)endViewportEditing;
 @property NSTextField *barEditor;
 @property(weak) Tile *editedTile;
-- (void)moveViewport:(NSUInteger)from to:(NSUInteger)to;
 - (void)positionPill;
 - (void)applyFields:(NSArray<NSTextField *> *)fields centre:(BOOL)centre;
 @property NSString *section;
@@ -624,7 +730,129 @@ static CGColorRef captionColor(BOOL selected) {
 @end
 static Browser *app;
 static void dismissPillTip(void) { if (app.tipAnchor) [app hidePillTip]; }
-static void moveViewport(NSUInteger from, NSUInteger to) { [app moveViewport:from to:to]; }
+static BOOL canvasMode(void) { return app.viewports.count > 1; }
+static CGFloat footSpace(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    return [defaults boolForKey:@"isolateViewports"] && ![defaults boolForKey:@"toolbarHidden"] ? 54 : 26;
+}
+static NSInteger canvasMargin(void) {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    return [defaults objectForKey:@"canvasMargin"] ? MAX(0, MIN(200, lround([defaults doubleForKey:@"canvasMargin"]))) : 24;
+}
+static NSRect canvasRect(NSRect bounds) {
+    CGFloat margin = canvasMargin();
+    CGFloat pill = [NSUserDefaults.standardUserDefaults boolForKey:@"toolbarHidden"] ? 0 : NSHeight(app.pill.frame) + 8;
+    return NSMakeRect(NSMinX(bounds) + margin, NSMinY(bounds) + margin + pill, NSWidth(bounds) - 2 * margin,
+                      NSHeight(bounds) - 2 * margin - pill);
+}
+static NSSize blockSize(Viewport *view) {
+    return NSMakeSize(round(view.size.width * app.viewScale), round(view.size.height * app.viewScale) + footSpace());
+}
+static BOOL keepInside(Viewport *view, NSRect canvas) {
+    NSSize size = blockSize(view);
+    if (size.width > NSWidth(canvas) || size.height > NSHeight(canvas)) return NO;
+    view.at = NSMakePoint(MAX(0, MIN(NSWidth(canvas) - size.width, view.at.x)), MAX(0, MIN(NSHeight(canvas) - size.height, view.at.y)));
+    return YES;
+}
+static BOOL freePlace(Viewport *view, NSRect canvas) {
+    NSSize size = blockSize(view);
+    for (CGFloat y = 0; y + size.height <= NSHeight(canvas); y += 24)
+        for (CGFloat x = 0; x + size.width <= NSWidth(canvas); x += 24) {
+            BOOL clear = YES;
+            for (Viewport *other in app.viewports) {
+                NSSize o = blockSize(other);
+                clear &= !other.placed || other == view ||
+                    !NSIntersectsRect(NSMakeRect(x, y, size.width, size.height), NSMakeRect(other.at.x - 16, other.at.y - 16, o.width + 32, o.height + 32));
+            }
+            if (!clear) continue;
+            view.at = NSMakePoint(x, y);
+            view.placed = YES;
+            return YES;
+        }
+    return NO;
+}
+static double number(id value);
+static void unlockViews(void) {
+    app.rows = 0;
+    app.base = nil;
+}
+static void refit(NSRect canvas) {
+    NSArray<NSValue *> *spots = app.base[@"at"];
+    NSArray<Viewport *> *views = app.viewports;
+    double was = number(app.base[@"scale"]), shift = number(app.base[@"margin"]) - canvasMargin(), foot = footSpace();
+    double left = INFINITY, top = INFINITY, right = 0, low = 0;
+    for (NSUInteger i = 0; i < views.count; i++) {
+        NSPoint p = spots[i].pointValue;
+        left = MIN(left, p.x);
+        top = MIN(top, p.y);
+        right = MAX(right, p.x + views[i].size.width * was);
+        low = MAX(low, p.y + views[i].size.height * was);
+    }
+    double f = MAX(.01, MIN(1, MIN(NSWidth(canvas) / (right - left), (NSHeight(canvas) - foot) / (low - top))));
+    double x = MAX(0, MIN(NSWidth(canvas) - (right - left) * f, left + shift));
+    double y = MAX(0, MIN(NSHeight(canvas) - (low - top) * f - foot, top + shift));
+    for (NSUInteger i = 0; i < views.count; i++) {
+        NSPoint p = spots[i].pointValue;
+        views[i].at = NSMakePoint(round(x + (p.x - left) * f), round(y + (p.y - top) * f));
+    }
+    app.viewScale = was * f;
+}
+static void holdLayout(void) {
+    if (!app.manualLayout || app.base || app.viewScale <= 0) return;
+    NSMutableArray *spots = [NSMutableArray array];
+    for (Viewport *view in app.viewports) [spots addObject:[NSValue valueWithPoint:view.at]];
+    app.base = @{@"at": spots, @"scale": @(app.viewScale), @"margin": @(canvasMargin())};
+}
+static CGFloat placeViews(NSRect bounds) {
+    NSRect canvas = canvasRect(bounds);
+    BOOL kept = app.manualLayout && app.viewScale > 0;
+    if (kept && [app.base[@"at"] count] == app.viewports.count) refit(canvas);
+    for (Viewport *view in app.viewports) kept = kept && (view.placed || freePlace(view, canvas)) && keepInside(view, canvas);
+    if (!kept) {
+        NSUInteger rows = app.rows;
+        app.manualLayout = NO;
+        app.base = nil;
+        app.viewScale = tidyViews(app.viewports, canvas, 16, footSpace(), &rows);
+        app.rows = rows;
+    }
+    saveViews();
+    return app.viewScale;
+}
+static void rotateView(Viewport *view) { [app rotate:view]; }
+static void moveView(Viewport *view, NSPoint at) {
+    view.at = at;
+    view.placed = YES;
+    app.manualLayout = YES;
+    app.base = nil;
+}
+static double number(id value) { return [value isKindOfClass:NSNumber.class] ? [value doubleValue] : 0; }
+static void saveViews(void) {
+    NSMutableArray *views = [NSMutableArray array];
+    for (Viewport *view in app.viewports)
+        [views addObject:@{@"name": view.name, @"width": @(view.size.width), @"height": @(view.size.height),
+                           @"x": @(view.at.x), @"y": @(view.at.y), @"placed": @(view.placed), @"stack": @(view.stack)}];
+    [NSUserDefaults.standardUserDefaults setObject:@{@"views": views, @"manual": @(app.manualLayout), @"scale": @(app.viewScale)}
+                                            forKey:@"viewLayout"];
+}
+static void restoreViews(void) {
+    NSDictionary *saved = [NSUserDefaults.standardUserDefaults dictionaryForKey:@"viewLayout"];
+    NSArray *list = [saved[@"views"] isKindOfClass:NSArray.class] ? saved[@"views"] : @[];
+    NSMutableArray<Viewport *> *views = [NSMutableArray array];
+    for (NSDictionary *item in list) {
+        if (![item isKindOfClass:NSDictionary.class] || ![item[@"name"] isKindOfClass:NSString.class] || views.count >= viewLimit) continue;
+        Viewport *view = [Viewport named:item[@"name"] size:NSMakeSize(MAX(200, MIN(4000, round(number(item[@"width"])))),
+                                                                       MAX(200, MIN(4000, round(number(item[@"height"])))))];
+        view.at = NSMakePoint(number(item[@"x"]), number(item[@"y"]));
+        view.placed = number(item[@"placed"]) != 0;
+        view.stack = number(item[@"stack"]) > 0 ? (NSUInteger)number(item[@"stack"]) : 0;
+        [views addObject:view];
+    }
+    for (Viewport *view in views) serial = MAX(serial, view.stack);
+    unlockViews();
+    app.viewports = views;
+    app.manualLayout = number(saved[@"manual"]) != 0 && views.count > 1;
+    app.viewScale = MAX(0, MIN(1, number(saved[@"scale"])));
+}
 static BOOL reducedMotion(void) {
 #ifdef BROW_UI_TEST
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"TestReduceMotion"]) return YES;
@@ -680,17 +908,21 @@ static void navigate(NSString *address) {
 }
 static void chooseViewport(NSEvent *event) {
     Surface *surface = surfaceOf(page());
-    if (!app || event.window != app.window || app.overlay || !separatePages() || surface.subviews.count < 2) return;
+    if (!app || event.window != app.window || app.overlay || surface.subviews.count < 2) return;
     NSPoint point = [surface convertPoint:event.locationInWindow fromView:nil];
+    Tile *hit = nil;
+    for (Tile *tile in [surface stacked].reverseObjectEnumerator)
+        if (!hit && (NSPointInRect(point, tile.frame) || NSPointInRect(point, [surface handle:tile]) ||
+                     NSPointInRect(point, [surface barRect:tile]))) hit = tile;
+    if (hit && canvasMode()) [surface front:hit];
+    if (!separatePages()) return;
     BOOL ended = app.editedTile && !NSPointInRect(point, [surface barRect:app.editedTile]), onBar = NO;
     if (ended) [app endViewportEditing];
     for (Tile *tile in surface.subviews) onBar |= NSPointInRect(point, [surface barRect:tile]);
-    for (Tile *tile in surface.subviews) {
-        if (tile.page == page() || !(NSPointInRect(point, tile.frame) || NSPointInRect(point, [surface handle:tile]))) continue;
-        app.pages[@(brow_current())] = tile.page;
-        [surface select:tile];
+    if (hit && hit.page != page() && !NSPointInRect(point, [surface barRect:hit])) {
+        app.pages[@(brow_current())] = hit.page;
+        [surface select:hit];
         [app syncPillNavigation:nil];
-        break;
     }
     if (ended && !onBar) [page() focus];
 }
@@ -725,9 +957,9 @@ static void command(SEL action) {
         [@[p] makeObjectsPerformSelector:action];
     }
 }
-static NSComparisonResult presetOrder(__kindof NSView *a, __kindof NSView *b, void *context) {
-    NSArray<NSNumber *> *order = (__bridge NSArray *)context;
-    return [@([order indexOfObject:@(((Tile *)a).preset)]) compare:@([order indexOfObject:@(((Tile *)b).preset)])];
+static NSComparisonResult recordOrder(__kindof NSView *a, __kindof NSView *b, void *context) {
+    NSArray<Viewport *> *order = (__bridge NSArray *)context;
+    return [@([order indexOfObjectIdenticalTo:((Tile *)a).record]) compare:@([order indexOfObjectIdenticalTo:((Tile *)b).record])];
 }
 static NSArray<NSArray *> *viewportPresets(void) {
     return @[@[@"iPhone", @402, @874], @[@"iPhone Duo", @466, @678], @[@"iPhone Duo, open", @669, @951],
@@ -748,7 +980,7 @@ static void item(NSMenu *menu, NSString *title, SEL action, NSString *key, id ta
 static void smoke(void);
 #endif
 static BOOL shouldStartWindowDrag(NSEvent *event) {
-    if (!app || event.window != app.window || app.window.attachedSheet ||
+    if (!app || event.window != app.window || app.window.attachedSheet || app.canvas ||
         (app.window.styleMask & NSWindowStyleMaskFullScreen)) return NO;
     NSRect bounds = app.deck.bounds;
     NSPoint point = [app.deck convertPoint:event.locationInWindow fromView:nil];
@@ -947,10 +1179,16 @@ static NSString *selectedIcon(void) {
         item(windowMenu, command[0], NSSelectorFromString(command[1]), command[2], self);
         windowMenu.itemArray.lastObject.keyEquivalentModifierMask = NSEventModifierFlagOption | NSEventModifierFlagCommand;
     }
+    item(windowMenu, @"Tidy Views", @selector(tidy:), @"t", self);
+    windowMenu.itemArray.lastObject.keyEquivalentModifierMask = NSEventModifierFlagOption | NSEventModifierFlagCommand;
     item(windowMenu, @"Hide Toolbar", @selector(togglePill:), @"\\", self);
     NSApp.windowsMenu = windowMenu;
     NSApp.mainMenu = main;
     [self buildPill];
+#ifdef BROW_UI_TEST
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:@"viewLayout"];
+#endif
+    restoreViews();
     [NSApp activateIgnoringOtherApps:YES];
     if (!brow_new(defaultChromium(), false))
         brow_new(false, false);
@@ -967,7 +1205,8 @@ static NSString *selectedIcon(void) {
         return YES;
     }
     if (item.action == @selector(fillWindow:) || item.action == @selector(centreWindow:))
-        return !self.inFullScreen;
+        return !self.inFullScreen && !self.canvas;
+    if (item.action == @selector(tidy:)) return self.canvas;
     if (!self.preferences.isKeyWindow) return YES;
     SEL action=item.action;
     return action==@selector(settings:) || action==@selector(closeTab:) || action==@selector(toggleFocus:);
@@ -1200,6 +1439,7 @@ static NSString *selectedIcon(void) {
 - (void)windowDidExitFullScreen:(NSNotification *)note {
     [self finishFocus];
     self.inFullScreen = NO;
+    [self fitCanvas];
     [self endFocusTransition];
     [self updatePillActions];
     [self positionPill];
@@ -1214,7 +1454,44 @@ static NSString *selectedIcon(void) {
     [self updateWindowCorners];
 }
 - (void)windowDidMove:(NSNotification *)note { [self positionPill]; [self updateWindowCorners]; [self syncGeometryFields]; }
-- (void)windowDidChangeScreen:(NSNotification *)note { [self positionPill]; [self updateWindowCorners]; }
+- (void)windowDidChangeScreen:(NSNotification *)note { self.rows = 0; [self fitCanvas]; [self positionPill]; [self updateWindowCorners]; }
+- (void)applicationDidChangeScreenParameters:(NSNotification *)note { self.rows = 0; [self fitCanvas]; }
+- (NSSize)windowWillResize:(NSWindow *)sender toSize:(NSSize)size {
+    return self.canvas && sender.inLiveResize ? sender.frame.size : size;
+}
+- (BOOL)windowShouldZoom:(NSWindow *)window toFrame:(NSRect)frame { return !self.canvas; }
+- (void)fitCanvas {
+    BOOL canvas = canvasMode(), changed = canvas != self.canvas, fixed = self.inFullScreen && !self.focusMode;
+    NSRect now = self.focusMode ? self.preferredFrame : self.window.frame;
+    if (changed && canvas && !self.owed) self.systemFrame = fixed ? NSZeroRect : now;
+    if (canvas && !fixed && NSIsEmptyRect(self.systemFrame)) self.systemFrame = now;
+    if (changed && !canvas) {
+        self.manualLayout = NO;
+        unlockViews();
+    }
+    if (changed) self.owed = !canvas && fixed;
+    BOOL back = !canvas && (changed || self.owed) && !NSIsEmptyRect(self.systemFrame);
+    self.canvas = canvas;
+    self.window.movable = !canvas;
+    NSRect target = canvas ? (self.window.screen ?: NSScreen.mainScreen).visibleFrame : back ? self.systemFrame : now;
+    if (!fixed) self.owed = NO;
+    if (!fixed && !NSEqualRects(target, now)) {
+        if (self.focusMode) {
+            self.preferredFrame = target;
+            [self layoutFocus];
+        } else [self.window setFrame:target display:YES];
+    }
+    if (!changed) return;
+    [self updatePillActions];
+    if (self.preferences.visible && [self.section isEqual:@"Window"]) [self drawPreferences];
+}
+- (void)tidy:(id)sender {
+    if (!self.canvas) return;
+    Surface *surface = surfaceOf(page());
+    self.manualLayout = NO;
+    unlockViews();
+    [surface settle:^{ [surface arrange]; }];
+}
 - (void)windowDidResize:(NSNotification *)note {
     [self updateWindowCorners];
     if (self.focusMode) [self layoutFocus];
@@ -1230,12 +1507,13 @@ static NSString *selectedIcon(void) {
 - (void)controlTextDidEndEditing:(NSNotification *)note {
     if (note.object == self.pillEditor) { [self endPillEditing]; return; }
     if (note.object == self.barEditor) { [self endViewportEditing]; return; }
+    if ([self editViewField:note.object done:YES]) return;
     if ([self.geometryFields containsObject:note.object] || [self.quickFields containsObject:note.object]) {
         dispatch_async(dispatch_get_main_queue(), ^{ [self syncGeometryFields]; });
     }
 }
 - (void)controlTextDidChange:(NSNotification *)note {
-    if (note.object == self.pillEditor || note.object == self.barEditor) return;
+    if (note.object == self.pillEditor || note.object == self.barEditor || [self editViewField:note.object done:NO]) return;
     if ([self.geometryFields containsObject:note.object] || [self.quickFields containsObject:note.object]) {
         [self applyFields:[self.quickFields containsObject:note.object] ? self.quickFields : self.geometryFields centre:NO];
         return;
@@ -1273,6 +1551,16 @@ static NSString *selectedIcon(void) {
                 brow_free(destination);
             }
         }
+        return YES;
+    }
+    if ([control.identifier hasPrefix:@"views."]) {
+        BOOL forward = sel == @selector(insertTab:);
+        if (!forward && sel != @selector(insertBacktab:)) return NO;
+        NSView *next = control;
+        do next = forward ? next.nextKeyView : next.previousKeyView;
+        while (next && next != control && !next.canBecomeKeyView);
+        if ([next isKindOfClass:NSTextField.class]) [(NSTextField *)next selectText:nil];
+        else if (next) [control.window makeFirstResponder:next];
         return YES;
     }
     NSArray *fields = [self.quickFields containsObject:(NSTextField *)control] ? self.quickFields : self.geometryFields;

@@ -359,17 +359,17 @@ static NSArray *siteGradient(NSImage *image) {
         NSMutableDictionary<NSNumber *, NSString *> *addresses = [NSMutableDictionary dictionary];
         for (Tile *tile in surfaceOf(page()).subviews)
             if (tile.address.length || tile.page.address.length)
-                addresses[@(tile.preset)] = tile.address.length ? tile.address : tile.page.address;
-        NSInteger selected = ((Tile *)page().superview).preset;
+                addresses[@(tile.record.ident)] = tile.address.length ? tile.address : tile.page.address;
+        NSUInteger selected = ((Tile *)page().superview).record.ident;
         Surface *old = surfaceOf(page());
         if (brow_new(useChromium, true)) {
             Surface *surface = surfaceOf(page());
             surface.trail = old.trail;
             surface.step = old.step;
             for (Tile *tile in surface.subviews) {
-                NSString *address = separatePages() ? addresses[@(tile.preset)] : url;
+                NSString *address = separatePages() ? addresses[@(tile.record.ident)] : url;
                 if (address.length) [tile follow:address];
-                if (separatePages() && tile.preset == selected && surface.subviews.count > 1) {
+                if (separatePages() && tile.record.ident == selected && surface.subviews.count > 1) {
                     self.pages[@(brow_current())] = tile.page;
                     [surface select:tile];
                     [tile.page focus];
@@ -389,7 +389,7 @@ static NSArray *siteGradient(NSImage *image) {
     NSInteger values[] = {lround(NSWidth(frame)), lround(NSHeight(frame)),
                           lround(NSMinX(frame) - NSMinX(screen)), lround(NSMaxY(screen) - NSMaxY(frame))};
     caption(geometry, @"Window frame", NSMakeRect(15, 202, 150, 22), YES);
-    BOOL editable = !self.inFullScreen || self.focusMode;
+    BOOL editable = (!self.inFullScreen || self.focusMode) && !self.canvas;
     for (NSUInteger i = 0; i < 2; i++) {
         SizeSlider *slider = [[SizeSlider alloc] initWithFrame:NSMakeRect(16, 158 - i * 44, 450, 36) title:names[i]];
         slider.index = i;
@@ -486,7 +486,7 @@ static NSArray *siteGradient(NSImage *image) {
     [self applyFields:fields centre:centre != nil];
 }
 - (void)applyFields:(NSArray<NSTextField *> *)fields centre:(BOOL)centre {
-    if (self.inFullScreen && !self.focusMode) return;
+    if ((self.inFullScreen && !self.focusMode) || self.canvas) return;
     NSRect frame = self.focusMode ? self.preferredFrame : self.window.frame;
     NSRect screen = self.window.screen.visibleFrame;
     CGFloat v[] = {NSWidth(frame), NSHeight(frame), NSMinX(frame) - NSMinX(screen),

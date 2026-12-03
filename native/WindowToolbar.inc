@@ -34,7 +34,7 @@
         @[@"Reload", @"arrow.clockwise", @"refresh:"],
         @[@"Edit address", @"magnifyingglass", @"editPillAddress:"],
         @[@"Window size and position", @"square.resize", @"quickGeometry:"],
-        @[@"Viewports", @"macbook.and.iphone", @"showViewports:"],
+        @[@"Views", @"macbook.and.iphone", @"showViewports:"],
         @[@"Focus mode", @"viewfinder", @"toggleFocus:"],
         @[@"Centre on screen", @"scope", @"centreWindow:"],
         @[@"Settings", @"gearshape", @"settings:"],
@@ -193,7 +193,7 @@
         if (![view isKindOfClass:NSButton.class]) continue;
         NSButton *button = (NSButton *)view;
         if (button.action == @selector(centreWindow:))
-            button.enabled = !self.inFullScreen;
+            button.enabled = !self.inFullScreen && !self.canvas;
         if (button.action == @selector(toggleFocus:)) {
             button.enabled = !self.inFullScreen || self.focusMode;
             button.accessibilityLabel = self.focusMode ? @"Exit focus mode" : @"Focus mode";
@@ -234,10 +234,10 @@
     [self syncViewports];
 }
 - (void)centreWindow:(id)sender {
-    if (!self.inFullScreen) [self applyFields:nil centre:YES];
+    if (!self.inFullScreen && !self.canvas) [self applyFields:nil centre:YES];
 }
 - (void)fillWindow:(id)sender {
-    if (!self.inFullScreen) [self.window setFrame:self.window.screen.visibleFrame display:YES];
+    if (!self.inFullScreen && !self.canvas) [self.window setFrame:self.window.screen.visibleFrame display:YES];
 }
 - (void)windowSettings:(id)sender {
     [self.toolPopover close];
@@ -289,21 +289,21 @@
 }
 - (void)showShortcuts:(NSButton *)button {
     if (![self prepareToolFrom:button]) return;
-    NSView *body = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 476, 354)];
+    NSView *body = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 476, 379)];
     NSArray *groups = @[
         @[@"Tabs and navigation", @[@"Address and tabs", @"⌘L"], @[@"New tab", @"⌘T"],
           @[@"Close tab or dialog", @"⌘W"], @[@"Switch to tab", @"⌘1–9"], @[@"Back / forward", @"⌘[ / ⌘]"],
           @[@"Reload", @"⌘R"], @[@"Select a result", @"↑ ↓"], @[@"Open result", @"Return"], @[@"Dismiss", @"Esc"]],
         @[@"Window", @[@"Move window", @"⌥ drag"], @[@"Centre", @"⌥⌘C"], @[@"Fill", @"⌥⌘F"],
           @[@"Full screen", @"⌃⌘F"], @[@"Focus mode", @"⇧⌘F"], @[@"Minimize", @"⌘M"],
-          @[@"Show / hide toolbar", @"⌘\\"], @[@"Settings", @"⌘,"], @[@"Quit Brow", @"⌘Q"]]
+          @[@"Tidy views", @"⌥⌘T"], @[@"Show / hide toolbar", @"⌘\\"], @[@"Settings", @"⌘,"], @[@"Quit Brow", @"⌘Q"]]
     ];
     for (NSUInteger col = 0; col < groups.count; col++) {
         NSArray *group = groups[col];
         CGFloat x = 18 + col * 233;
-        caption(body, group[0], NSMakeRect(x, 315, 205, 21), YES);
+        caption(body, group[0], NSMakeRect(x, 340, 205, 21), YES);
         for (NSUInteger row = 1; row < group.count; row++) {
-            CGFloat y = 318 - row * 25;
+            CGFloat y = 343 - row * 25;
             caption(body, group[row][0], NSMakeRect(x, y, 140, 19), NO);
             NSTextField *key = caption(body, group[row][1], NSMakeRect(x + 134, y, 72, 19), NO);
             key.alignment = NSTextAlignmentRight;
