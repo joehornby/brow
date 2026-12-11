@@ -84,7 +84,7 @@ Brow keeps the views, their sizes and your layout when you quit. If a saved view
 
 Each view scrolls independently. When you follow a link in one view, the other views go to the same address. The address field, Back, Forward and Reload apply to all the views.
 
-To show a different page in each view, clear **Same page in all views**. An address bar then shows below each label. Type an address or a search term in it and press **Return** to change that view only. A link changes only its own view. Click a view to select it. Its label turns blue, and the toolbar controls apply only to that view. Press **⌘ + backslash** to hide the toolbar, the labels and the address bars together before you present, so that only the views show. When you select **Same page in all views** again, all the views go to the page in the selected view.
+To show a different page in each view, clear **Same page in all views**. An address bar then shows below each label. Type an address or a search term in it and press **Return** to change that view only. A link changes only its own view. Click a view to select it. Its label turns blue, and the toolbar controls apply only to that view. Press **⌘ + backslash** to hide the toolbar, the labels and the address bars together before you present, so that only the views show. The views do not move or change size. When you select **Same page in all views** again, all the views go to the page in the selected view.
 
 Apple does not publish the point sizes of the iPhone Duo displays, so those two sizes are estimates from its pixel sizes.
 

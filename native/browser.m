@@ -541,7 +541,7 @@ static CGColorRef captionColor(BOOL selected) {
     for (NSUInteger i = 0; i < count && scale; i++)
         rects[i] = viewRect(tiles[i].record, canvasRect(self.bounds), scale);
     BOOL bare = [NSUserDefaults.standardUserDefaults boolForKey:@"toolbarHidden"];
-    if (count && !scale) arrangeViewports(sizes, count, self.bounds, 16, bare ? 0 : self.bars ? 54 : 26, rects);
+    if (count && !scale) arrangeViewports(sizes, count, self.bounds, 16, self.apart ? 54 : 26, rects);
     for (NSUInteger i = 0; i < MAX(count, 1); i++) {
         Tile *tile = tiles[i];
         NSRect inner = {NSZeroPoint, rects[i].size};
@@ -733,9 +733,7 @@ static Browser *app;
 static void dismissPillTip(void) { if (app.tipAnchor) [app hidePillTip]; }
 static BOOL canvasMode(void) { return app.viewports.count > 1; }
 static CGFloat footSpace(void) {
-    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if ([defaults boolForKey:@"toolbarHidden"]) return 0;
-    return [defaults boolForKey:@"isolateViewports"] ? 54 : 26;
+    return [NSUserDefaults.standardUserDefaults boolForKey:@"isolateViewports"] ? 54 : 26;
 }
 static NSInteger canvasMargin(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
@@ -743,7 +741,7 @@ static NSInteger canvasMargin(void) {
 }
 static NSRect canvasRect(NSRect bounds) {
     CGFloat margin = canvasMargin();
-    CGFloat pill = [NSUserDefaults.standardUserDefaults boolForKey:@"toolbarHidden"] ? 0 : NSHeight(app.pill.frame) + 8;
+    CGFloat pill = NSHeight(app.pill.frame) + 8;
     return NSMakeRect(NSMinX(bounds) + margin, NSMinY(bounds) + margin + pill, NSWidth(bounds) - 2 * margin,
                       NSHeight(bounds) - 2 * margin - pill);
 }
