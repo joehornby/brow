@@ -131,7 +131,7 @@ static void viewportsTest(BOOL useChromium) {
     [page() navigate:@"data:text/html,<title>start</title><body%20id=start>"];
     NSButton *open=prefsButton(app.pill.contentView,@selector(showViewports:),NSNotFound);
     check(open.image!=nil && NSMaxX(open.frame)<NSWidth(app.pill.frame) && [open.accessibilityLabel isEqual:@"Views"],"views button");
-    __block int stage=0, trip=-1;
+    __block int stage=0, trip=-1, shots=-1;
     NSView *(^openViews)(void)=^NSView *{
         [app.toolPopover close];
         app.toolPopover=nil;
@@ -252,6 +252,29 @@ static void viewportsTest(BOOL useChromium) {
         }
         if (!ready && stage!=2) return;
         if (stage==1) {
+            if (shots<0) {
+                shots=0;
+                NSButton *camera=prefsButton(app.pill.contentView,@selector(captureView:),NSNotFound);
+                check(camera.image!=nil && camera==app.pillCapture && NSMaxX(camera.frame)<NSWidth(app.pill.frame),"capture button");
+                [app.window makeKeyWindow];
+                [camera performClick:nil];
+                check(app.picker && app.picker.window==app.window,"with two or more views the capture button waits for a click on a view");
+                [camera performClick:nil];
+                check(!app.picker,"a second click on the capture button stops the selection");
+                CGFloat k=app.window.backingScaleFactor;
+                for (Tile *tile in tiles) {
+                    NSSize size=tile.record.size;
+                    [tile.page capturePage:^(NSImage *image) {
+                        NSImageRep *rep=image.representations.firstObject;
+                        check(image && near(image.size.width,size.width) && near(image.size.height,size.height) &&
+                              fabs(rep.pixelsWide-size.width*k)<=2 && fabs(rep.pixelsHigh-size.height*k)<=2,
+                              "a capture has the layout size of its view at the display resolution");
+                        shots++;
+                    }];
+                }
+                return;
+            }
+            if (shots<(int)tiles.count) return;
             [app.window makeKeyWindow];
             stage=2;
             return;

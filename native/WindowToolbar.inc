@@ -1,5 +1,5 @@
 - (void)buildPill {
-    NSRect bounds = NSMakeRect(0, 0, 520, 42);
+    NSRect bounds = NSMakeRect(0, 0, 552, 42);
     self.pill = [[PillPanel alloc] initWithContentRect:bounds
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
@@ -35,6 +35,7 @@
         @[@"Edit address", @"magnifyingglass", @"editPillAddress:"],
         @[@"Window size and position", @"square.resize", @"quickGeometry:"],
         @[@"Views", @"macbook.and.iphone", @"showViewports:"],
+        @[@"Copy view as image", @"camera", @"captureView:"],
         @[@"Focus mode", @"viewfinder", @"toggleFocus:"],
         @[@"Centre on screen", @"scope", @"centreWindow:"],
         @[@"Settings", @"gearshape", @"settings:"],
@@ -43,7 +44,7 @@
     ];
     CGFloat x = 8;
     for (NSUInteger i = 0; i < commands.count; i++) {
-        if (i == 4 || i == 8) {
+        if (i == 4 || i == 9) {
             NSBox *divider = [[NSBox alloc] initWithFrame:NSMakeRect(x + 3, 13, 1, 16)];
             divider.boxType = NSBoxSeparator;
             [controls addSubview:divider];
@@ -64,6 +65,7 @@
         if (action == @selector(back:)) self.pillBack = button;
         if (action == @selector(forward:)) self.pillForward = button;
         if (action == @selector(refresh:)) self.pillReload = button;
+        if (action == @selector(captureView:)) self.pillCapture = button;
         if (action == @selector(editPillAddress:)) {
             self.pillAddress = button;
             button.frame = NSMakeRect(x, 5, 168, 32);
@@ -225,6 +227,7 @@
     BOOL hide = self.pill.parentWindow != nil;
     [NSUserDefaults.standardUserDefaults setBool:hide forKey:@"toolbarHidden"];
     if (hide) {
+        [self endPicking];
         [self endPillEditing];
         [self hidePillTip];
         [self.toolPopover close];
@@ -232,6 +235,54 @@
         [self.pill orderOut:nil];
     } else [self attachPill];
     [self syncViewports];
+}
+- (void)captureView:(id)sender {
+    if (self.picker) return [self endPicking];
+    [self.toolPopover close];
+    [self hidePillTip];
+    NSArray<Tile *> *tiles = surfaceOf(page()).subviews;
+    if (tiles.count < 2) {
+        if (tiles.count) [self capture:tiles[0]];
+        return;
+    }
+    [self dismiss];
+    [self endViewportEditing];
+    Picker *picker = [[Picker alloc] initWithFrame:self.window.contentView.bounds];
+    picker.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    picker.wantsLayer = YES;
+    self.picker = picker;
+    [self.window.contentView addSubview:picker positioned:NSWindowAbove relativeTo:nil];
+    [self.window makeKeyWindow];
+    [self.window makeFirstResponder:picker];
+    self.pillCapture.contentTintColor = NSColor.controlAccentColor;
+    self.pillCapture.accessibilityLabel = @"Click a view to copy it";
+}
+- (void)endPicking {
+    if (!self.picker) return;
+    NSView *picker = self.picker;
+    self.picker = nil;
+    [picker removeFromSuperview];
+    self.pillCapture.contentTintColor = nil;
+    self.pillCapture.accessibilityLabel = @"Copy view as image";
+    [self.window invalidateCursorRectsForView:self.window.contentView];
+    if (!self.quitting && !self.overlay) [page() focus];
+}
+- (void)capture:(Tile *)tile {
+    Surface *surface = (Surface *)tile.superview;
+    [tile.page capturePage:^(NSImage *image) {
+        NSData *tiff = image.TIFFRepresentation;
+        NSData *png = [[NSBitmapImageRep imageRepWithData:tiff] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        if (!png) {
+            NSBeep();
+            return;
+        }
+        NSPasteboardItem *item = [NSPasteboardItem new];
+        [item setData:png forType:NSPasteboardTypePNG];
+        [item setData:tiff forType:NSPasteboardTypeTIFF];
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard writeObjects:@[item]];
+        if (tile.superview == surface) [surface flash:tile];
+    }];
 }
 - (void)centreWindow:(id)sender {
     if (!self.inFullScreen && !self.canvas) [self applyFields:nil centre:YES];

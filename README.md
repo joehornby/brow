@@ -88,6 +88,12 @@ To show a different page in each view, clear **Same page in all views**. An addr
 
 Apple does not publish the point sizes of the iPhone Duo displays, so those two sizes are estimates from its pixel sizes.
 
+## Copy a view as an image
+
+Click the camera icon in the floating toolbar to copy a view to the clipboard. The image shows only the page, at the layout size of the view and at the resolution of the display. It has no label, no rounded corners, no shadow and no background. The view flashes when the image is on the clipboard.
+
+With one view, or with no views, Brow copies the page immediately. With two or more views, the pointer becomes a crosshair. Click the view that you want. To stop without a copy, press **Esc** or click the camera icon again.
+
 ## Compare WebKit and Chromium, tab by tab
 
 Open the same prototype in two tabs. In **Settings → Browser**, set **Current tab** to Chromium for one and WebKit for the other. Use **⌘1** and **⌘2** to switch between them at the same window size. Changing engines reopens the URL. Each engine has its own cookies and site storage, so a signed-in demo may need signing in twice.

@@ -114,6 +114,11 @@ static char webNavigationContext;
         completion(error ? nil : image);
     }];
 }
+- (void)capturePage:(void (^)(NSImage *))completion {
+    [self takeSnapshotWithConfiguration:[WKSnapshotConfiguration new] completionHandler:^(NSImage *image, NSError *error) {
+        completion(error ? nil : image);
+    }];
+}
 - (void)focus {
     [self.window makeFirstResponder:self];
 }
@@ -351,6 +356,7 @@ static void spring(CALayer *layer, NSString *path, id from, id to, NSString *key
 - (void)settle:(void (^)(void))change;
 - (void)select:(Tile *)tile;
 - (void)showAddresses;
+- (void)flash:(Tile *)tile;
 @end
 static NSString *shortAddress(NSString *address) {
     if (!address.length || [address isEqual:@"about:blank"]) return @"";
@@ -640,6 +646,24 @@ static CGColorRef captionColor(BOOL selected) {
 - (void)showAddresses {
     for (Tile *tile in self.subviews) [self showAddress:tile];
 }
+- (void)flash:(Tile *)tile {
+    CALayer *light = [CALayer layer];
+    light.frame = tile.frame;
+    light.cornerRadius = tile.record ? 16 : 0;
+    light.cornerCurve = kCACornerCurveContinuous;
+    light.backgroundColor = NSColor.whiteColor.CGColor;
+    light.opacity = 0;
+    light.zPosition = self.subviews.count + 1;
+    [self.layer addSublayer:light];
+    CABasicAnimation *fade = [CABasicAnimation animationWithKeyPath:@"opacity"];
+    fade.fromValue = @.55;
+    fade.toValue = @0;
+    fade.duration = .32;
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{ [light removeFromSuperlayer]; }];
+    [light addAnimation:fade forKey:@"flash"];
+    [CATransaction commit];
+}
 - (void)add:(NSView<BrowPage> *)page {
     Tile *tile = [[Tile alloc] initWithFrame:self.bounds];
     tile.wantsLayer = YES;
@@ -682,7 +706,10 @@ static CGColorRef captionColor(BOOL selected) {
 - (void)hidePillTip;
 @property NSView *pillControls;
 @property NSTextField *pillEditor;
-@property NSButton *pillAddress, *pillBack, *pillForward, *pillReload;
+@property NSButton *pillAddress, *pillBack, *pillForward, *pillReload, *pillCapture;
+@property NSView *picker;
+- (void)endPicking;
+- (void)capture:(Tile *)tile;
 @property NSPopover *toolPopover;
 @property NSButton *popoverAnchor;
 @property NSRectEdge popoverEdge;
@@ -1068,6 +1095,57 @@ static NSString *selectedIcon(void) {
     return saved && [iconNames() containsObject:saved] ? saved : @"Ink";
 }
 
+@interface Picker : NSView
+@property CALayer *mark;
+@end
+@implementation Picker
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+- (void)resetCursorRects { [self addCursorRect:self.bounds cursor:NSCursor.crosshairCursor]; }
+- (void)updateTrackingAreas {
+    [super updateTrackingAreas];
+    for (NSTrackingArea *area in self.trackingAreas.copy) [self removeTrackingArea:area];
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:NSZeroRect
+        options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways | NSTrackingInVisibleRect
+        owner:self userInfo:nil]];
+}
+- (Tile *)tileAt:(NSEvent *)event {
+    Surface *surface = surfaceOf(page());
+    NSPoint point = [surface convertPoint:event.locationInWindow fromView:nil];
+    for (Tile *tile in [surface stacked].reverseObjectEnumerator)
+        if (NSPointInRect(point, tile.frame)) return tile;
+    return nil;
+}
+- (void)show:(Tile *)tile {
+    if (!self.mark) {
+        self.mark = [CALayer layer];
+        self.mark.cornerRadius = 16;
+        self.mark.cornerCurve = kCACornerCurveContinuous;
+        self.mark.borderWidth = 3;
+        self.mark.borderColor = NSColor.controlAccentColor.CGColor;
+        self.mark.backgroundColor = [NSColor.controlAccentColor colorWithAlphaComponent:.14].CGColor;
+        [self.layer addSublayer:self.mark];
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.mark.hidden = !tile;
+    if (tile) self.mark.frame = [self convertRect:tile.frame fromView:tile.superview];
+    [CATransaction commit];
+}
+- (void)mouseMoved:(NSEvent *)event { [self show:[self tileAt:event]]; }
+- (void)mouseExited:(NSEvent *)event { [self show:nil]; }
+- (void)mouseDown:(NSEvent *)event {
+    Tile *tile = [self tileAt:event];
+    [app endPicking];
+    if (tile) [app capture:tile];
+}
+- (void)keyDown:(NSEvent *)event {
+    if (event.keyCode == 53) [app endPicking];
+    else [super keyDown:event];
+}
+- (void)cancelOperation:(id)sender { [app endPicking]; }
+@end
+
 @implementation Browser
 - (void)updateWindowCorners {
     CGFloat radius = 24;
@@ -1260,6 +1338,7 @@ static NSString *selectedIcon(void) {
     command(@selector(refresh));
 }
 - (void)palette:(id)sender {
+    [self endPicking];
     if (self.pill.isKeyWindow) [self.window makeKeyWindow];
     if (self.overlay) {
         [self.field selectText:nil];
@@ -1501,6 +1580,7 @@ static NSString *selectedIcon(void) {
         [self drawPalette];
 }
 - (void)windowDidResignKey:(NSNotification *)note {
+    if (note.object == self.window) [self endPicking];
     if (!self.quitting && self.overlay && page().address.length)
         [self dismiss];
 }
@@ -1676,6 +1756,7 @@ static CATransform3D depth(NSView *surface, CGFloat scale) {
 void host_present(uint64_t ident, uint64_t previous, int direction) {
     if (app.pill.isKeyWindow) [app.window makeKeyWindow];
     NSUInteger ticket = ++app.generation;
+    [app endPicking];
     [app syncViewports];
     NSView *incoming = surfaceOf(app.pages[@(ident)]), *outgoing = surfaceOf(app.pages[@(previous)]);
     BOOL motion = direction && outgoing && !reducedMotion();

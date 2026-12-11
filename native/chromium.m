@@ -171,7 +171,7 @@ static bool start(void) {
 @property cef_browser_t *browser;
 @property cef_registration_t *captureRegistration;
 @property int captureID;
-@property(copy) void (^captureReply)(NSImage *);
+@property NSMutableDictionary<NSNumber *, void (^)(NSImage *)> *captureReplies;
 @property NSSize viewport;
 @property CGFloat viewportScale;
 @end
@@ -181,9 +181,11 @@ static void captureResult(cef_dev_tools_message_observer_t *observer, cef_browse
                           int messageID, int success, const void *result, size_t size) {
     ChromiumPage *page = [capturingPages objectForKey:@(browser->get_identifier(browser))];
     DROP(browser);
-    if (!page.captureReply || page.captureID != messageID) return;
+    void (^reply)(NSImage *) = page.captureReplies[@(messageID)];
+    if (!reply) return;
+    [page.captureReplies removeObjectForKey:@(messageID)];
     NSImage *image = nil;
-    if (success && size < 2*1024*1024) {
+    if (success && size < 256*1024*1024) {
         NSDictionary *json = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:result length:size]
                                                              options:0 error:NULL];
         if ([json[@"data"] isKindOfClass:NSString.class]) {
@@ -191,8 +193,6 @@ static void captureResult(cef_dev_tools_message_observer_t *observer, cef_browse
             image = [[NSImage alloc] initWithData:pixels];
         }
     }
-    void (^reply)(NSImage *) = page.captureReply;
-    page.captureReply = nil;
     reply(image);
 }
 
@@ -215,7 +215,20 @@ static void captureResult(cef_dev_tools_message_observer_t *observer, cef_browse
     return YES;
 }
 - (void)samplePage:(void (^)(NSImage *))completion {
-    if (!self.browser || self.captureReply || NSIsEmptyRect(self.bounds)) { completion(nil); return; }
+    if (self.captureReplies.count) { completion(nil); return; }
+    [self screenshot:@{@"format":@"jpeg",@"quality":@30,@"captureBeyondViewport":@NO} reply:completion];
+}
+- (void)capturePage:(void (^)(NSImage *))completion {
+    NSSize points = self.viewportScale ? self.viewport : self.bounds.size;
+    [self screenshot:@{@"format":@"png",@"captureBeyondViewport":@NO} reply:^(NSImage *image) {
+        NSImageRep *rep = image.representations.firstObject;
+        if (rep.pixelsWide > 0 && points.width > 0)
+            image.size = rep.size = NSMakeSize(points.width, rep.pixelsHigh * points.width / rep.pixelsWide);
+        completion(image);
+    }];
+}
+- (void)screenshot:(NSDictionary *)params reply:(void (^)(NSImage *))completion {
+    if (!self.browser || NSIsEmptyRect(self.bounds)) { completion(nil); return; }
     if (!capturingPages) {
         capturingPages = [NSMapTable strongToWeakObjectsMapTable];
         captureObserver.base = permanent(sizeof(captureObserver));
@@ -227,13 +240,14 @@ static void captureResult(cef_dev_tools_message_observer_t *observer, cef_browse
         [capturingPages setObject:self forKey:@(self.browser->get_identifier(self.browser))];
     }
     self.captureID++;
-    NSDictionary *command=@{@"id":@(self.captureID),@"method":@"Page.captureScreenshot",
-                            @"params":@{@"format":@"jpeg",@"quality":@30,@"captureBeyondViewport":@NO}};
+    NSNumber *ident=@(self.captureID);
+    NSDictionary *command=@{@"id":ident,@"method":@"Page.captureScreenshot",@"params":params};
     NSData *data=[NSJSONSerialization dataWithJSONObject:command options:0 error:NULL];
-    self.captureReply=completion;
+    if (!self.captureReplies) self.captureReplies=[NSMutableDictionary dictionary];
+    self.captureReplies[ident]=[completion copy];
     BOOL sent=host->send_dev_tools_message(host,data.bytes,data.length);
     DROP(host);
-    if (!sent) { self.captureReply=nil; completion(nil); }
+    if (!sent) { [self.captureReplies removeObjectForKey:ident]; completion(nil); }
 }
 
 - (NSString *)address {
@@ -300,7 +314,7 @@ static void captureResult(cef_dev_tools_message_observer_t *observer, cef_browse
         [child removeFromSuperview];
     [capturingPages removeObjectForKey:@(self.browser->get_identifier(self.browser))];
     if (self.captureRegistration) { DROP(self.captureRegistration); self.captureRegistration=NULL; }
-    self.captureReply=nil;
+    self.captureReplies=nil;
     h->close_browser(h, 1);
     DROP(h);
     DROP(self.browser);
