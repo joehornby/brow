@@ -415,10 +415,10 @@ static void viewportsTest(BOOL useChromium) {
                   [first.address containsString:@"id=own"] && [third.address containsString:@"id=link"],
                   "a navigation in one view leaves the other views on their pages");
             [app togglePill:nil];
-            check(!surface.bars && first.bar.hidden && second.bar.hidden && third.bar.hidden && !first.caption.hidden,
-                  "hiding the toolbar hides the address bars");
+            check(!surface.bars && first.bar.hidden && second.bar.hidden && third.bar.hidden && first.caption.hidden &&
+                  second.caption.hidden && third.caption.hidden,"hiding the toolbar hides the address bars and the labels");
             [app togglePill:nil];
-            check(surface.bars && !first.bar.hidden,"showing the toolbar shows the address bars");
+            check(surface.bars && !first.bar.hidden && !first.caption.hidden,"showing the toolbar shows the address bars and the labels");
             Tile *lead=(Tile *)page().superview;
             NSRect barWas=lead.bar.frame, area=canvasRect(surface.bounds);
             CGFloat mx=NSMaxX(area)-NSMaxX(lead.frame)>=12 ? 12 : -12, my=NSMaxY(area)-NSMaxY(lead.frame)>=12 ? 12 : -12;
