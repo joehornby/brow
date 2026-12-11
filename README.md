@@ -72,7 +72,7 @@ With one view, Brow keeps the usual window. The page lays out at the size of the
 
 With two or more views, the Brow window becomes the canvas. The canvas fills the usable area of the display, and you cannot move or resize it. Each view looks like a separate window, with a label below it that gives its name and its size. All views show at the same scale, so you can compare their sizes. A view does not show larger than its layout size.
 
-At first, Brow arranges the views automatically, in rows, at the largest scale that fits. To move a view, drag its label. The view stays where you release it and comes to the front. Views can overlap. After you move a view, the layout stays as you made it.
+At first, Brow arranges the views automatically, in rows, at the largest scale that fits. To move a view, drag its label. The labels hide with the toolbar, so show the toolbar first. The view stays where you release it and comes to the front. Views can overlap. After you move a view, the layout stays as you made it.
 
 - **Snap to grid** puts the top-left corner of a view on a 24 point grid when you release it.
 - **Margin** sets the empty space at each edge of the canvas, from 0 to 200 points. Views cannot go into the margins. When you drag the slider, the arrangement stays the same. If the views do not fit, they become smaller together.
@@ -84,7 +84,7 @@ Brow keeps the views, their sizes and your layout when you quit. If a saved view
 
 Each view scrolls independently. When you follow a link in one view, the other views go to the same address. The address field, Back, Forward and Reload apply to all the views.
 
-To show a different page in each view, clear **Same page in all views**. An address bar then shows below each label. Type an address or a search term in it and press **Return** to change that view only. A link changes only its own view. Click a view to select it. Its label turns blue, and the toolbar controls apply only to that view. Press **⌘ + backslash** to hide the toolbar and the address bars together before you present. When you select **Same page in all views** again, all the views go to the page in the selected view.
+To show a different page in each view, clear **Same page in all views**. An address bar then shows below each label. Type an address or a search term in it and press **Return** to change that view only. A link changes only its own view. Click a view to select it. Its label turns blue, and the toolbar controls apply only to that view. Press **⌘ + backslash** to hide the toolbar, the labels and the address bars together before you present, so that only the views show. When you select **Same page in all views** again, all the views go to the page in the selected view.
 
 Apple does not publish the point sizes of the iPhone Duo displays, so those two sizes are estimates from its pixel sizes.
 

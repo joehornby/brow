@@ -540,7 +540,8 @@ static CGColorRef captionColor(BOOL selected) {
     CGFloat scale = count > 1 && canvasMode() ? placeViews(self.bounds) : 0;
     for (NSUInteger i = 0; i < count && scale; i++)
         rects[i] = viewRect(tiles[i].record, canvasRect(self.bounds), scale);
-    if (count && !scale) arrangeViewports(sizes, count, self.bounds, 16, self.bars ? 54 : 26, rects);
+    BOOL bare = [NSUserDefaults.standardUserDefaults boolForKey:@"toolbarHidden"];
+    if (count && !scale) arrangeViewports(sizes, count, self.bounds, 16, bare ? 0 : self.bars ? 54 : 26, rects);
     for (NSUInteger i = 0; i < MAX(count, 1); i++) {
         Tile *tile = tiles[i];
         NSRect inner = {NSZeroPoint, rects[i].size};
@@ -551,7 +552,7 @@ static CGColorRef captionColor(BOOL selected) {
         tile.bounds = inner;
         tile.page.frame = inner;
         tile.layer.cornerRadius = count ? 16 * NSWidth(inner) / NSWidth(rects[i]) : 0;
-        [self caption:tile text:count ? tile.record.title : nil under:rects[i]];
+        [self caption:tile text:count && !bare ? tile.record.title : nil under:rects[i]];
         [self bar:tile under:rects[i] shown:count && self.bars];
     }
     [self restack];
@@ -733,7 +734,8 @@ static void dismissPillTip(void) { if (app.tipAnchor) [app hidePillTip]; }
 static BOOL canvasMode(void) { return app.viewports.count > 1; }
 static CGFloat footSpace(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    return [defaults boolForKey:@"isolateViewports"] && ![defaults boolForKey:@"toolbarHidden"] ? 54 : 26;
+    if ([defaults boolForKey:@"toolbarHidden"]) return 0;
+    return [defaults boolForKey:@"isolateViewports"] ? 54 : 26;
 }
 static NSInteger canvasMargin(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
