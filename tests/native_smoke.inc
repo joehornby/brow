@@ -414,7 +414,9 @@ static void viewportsTest(BOOL useChromium) {
             check([second.page.address containsString:@"id=second"] && [second.address containsString:@"id=second"] &&
                   [first.address containsString:@"id=own"] && [third.address containsString:@"id=link"],
                   "a navigation in one view leaves the other views on their pages");
+            NSRect shownAt=first.frame, shownThird=third.frame;
             [app togglePill:nil];
+            check(NSEqualRects(first.frame,shownAt) && NSEqualRects(third.frame,shownThird),"hiding the toolbar does not move the views");
             check(!surface.bars && first.bar.hidden && second.bar.hidden && third.bar.hidden && first.caption.hidden &&
                   second.caption.hidden && third.caption.hidden,"hiding the toolbar hides the address bars and the labels");
             [app togglePill:nil];
