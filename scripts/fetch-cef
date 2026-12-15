@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-version="158.0.6+g23f1736+chromium-158.0.8127.89"
-checksum=53f687e1a662820c352ceb884e342ddcf5ff1610bc166c4ae09f1e0cbb278d9d
+version="158.0.7+g8900448+chromium-158.0.8127.108"
+checksum=45a375d112040bd5b1aa38df1dedb6152b5bc44fd5cf5ee5fca85a3050aa7647
 if [[ "$(uname -m)" != arm64 ]]; then
   echo "The bundled Chromium build currently targets Apple silicon." >&2
   exit 1
